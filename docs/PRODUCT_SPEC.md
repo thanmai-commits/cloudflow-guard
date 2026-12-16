@@ -1,7 +1,10 @@
 # CloudFlow Guard v0.1.0 experimental beta
 
-The approved scope is a narrow local experiment. The local candidate includes both example workers and CLI reports. Hosted
-verification is pending. See [current status](PROJECT_STATUS.md). Demand for a separate CLI remains unproven.
+The approved scope is a narrow local experiment. Both example workers
+and CLI reports passed local and hosted verification. The decision is to
+continue with a limited experimental beta, subject to owner approval and
+external evaluation. See [current status](PROJECT_STATUS.md). Demand for a
+separate CLI remains unproven.
 
 ## Problem and audience
 

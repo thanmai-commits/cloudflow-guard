@@ -22,8 +22,11 @@ had no skips in executed suites. Mac SQLite was 3.55.0. The Mac 3.15.3
 environment also passed nine live and two controlled outage tests.
 Linux 3.15.3 used Debian Bookworm, SQLite 3.40.1 and waitid under Docker
 Desktop AMD64 emulation. Both environments passed real worker and report
-checks. [Hosted run 49901399025](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49901399025)
-confirmed unit and packaging results. Hosted integration remains a release gate.
+checks. [Hosted run 49903463886](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49903463886)
+at `f050b7c` confirmed the four unit rows above, packaging and live integration
+on Ubuntu 24.04.5 AMD64. Python 3.15.2, Docker 28.0.4 and Compose 2.38.2
+ran the nine live tests and two outage tests. The [build log](BUILD_LOG.md)
+records coverage, the earlier registry failure and post-outage observations.
 
 3.12 remains inside [upstream security support](https://devguide.python.org/versions/)
 until October 2028. Keep requires-python >=3.12

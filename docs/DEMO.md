@@ -1,50 +1,85 @@
-# Record the duplicate-order demo
+# Record a 60–90 second beta demo on macOS
 
-Allow 60–90 seconds for the walkthrough. Before recording, follow the
-[quick start](../README.md#quick-start) and start the dedicated emulator.
-Review your terminal for personal information. From the checkout root
-with the environment active, start your screen recorder and run this Bash
-sequence. It also captures a plain text transcript in ignored local storage.
+Use a reviewed, clean checkout of the commit to be demonstrated. Install
+it using the [quick start](../README.md#quick-start) and start the dedicated
+Floci service. Use a plain terminal window with a generic title. Hide the
+menu bar, notifications, username and working directory. Record only the
+terminal region. The script prints just the final doctor line and uses
+a fresh report directory for each run.
+
+## Prepare off camera
+
+In the checkout root, start Bash with a neutral prompt.
 
 ```bash
-set -o pipefail
+bash --noprofile --norc
+```
+
+```bash
+. .venv/bin/activate
+PS1='$ '
+set -eo pipefail
+test -z "$(git status --porcelain)"
+cloudflow doctor | tail -n 1
+sha=$(git rev-parse HEAD)
+run=$(gh run list --workflow ci.yml --branch main --event push --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+test -n "$run"
 mkdir -p reports
+gh run view "$run" --json headSha,conclusion,url,jobs > "reports/ci-$sha.json"
+jq -e --arg sha "$sha" '.headSha == $sha and .conclusion == "success" and (.jobs | length) == 6 and all(.jobs[]; .conclusion == "success")' "reports/ci-$sha.json"
+clear
+```
+
+If the commit lacks a successful run, wait for verification before recording.
+Use **Shift–Command–5**, choose **Record Selected Portion**, select the
+terminal and choose the microphone in Options if narrating. Start recording.
+[Apple's recording guide](https://support.apple.com/en-us/102618) covers
+microphone and save options.
+
+## On camera
+
+```bash
 bash scripts/demo.sh | tee "reports/demo-$(date -u +%Y%m%dT%H%M%SZ).txt"
 ```
 
-[The script](../scripts/demo.sh) prints only doctor's final line, shows the
-YAML and uses a unique output root. For manual narration run its commands
-one at a time. The key steps are below.
+Scroll back to the top of the run and pause on each verdict and report.
+The script runs quickly. Scroll through the output at the pace of the
+narration. Finish with the exact SHA and hosted job results.
 
-```sh
-cloudflow version
-cloudflow doctor
-cloudflow validate scenarios/duplicate-order.yaml
-root="reports/demo-$(python -c 'import uuid; print(uuid.uuid4().hex)')"
-buggy=0
-cloudflow run scenarios/duplicate-order.yaml --worker examples/buggy.py --report-dir "$root/buggy" || buggy=$?
-echo "$buggy"
-test "$buggy" -eq 1
-cloudflow run scenarios/duplicate-order.yaml --worker examples/safe.py --report-dir "$root/safe"
-echo "$?"
-python -m json.tool "$root/buggy"/*/report.json
-cat "$root/safe"/*/junit.xml
+```bash
+jq -r '.headSha, .url, (.jobs[] | [.name,.conclusion] | @tsv)' "reports/ci-$sha.json"
 ```
 
-- **0–15 seconds** · A consumer can commit a payment and crash before
-  acknowledging its order. Show three equal inputs and one expected payment.
-- **15–35 seconds** · Both workers acknowledge all three IDs. Pause on
-  the buggy count and total. Explain why acknowledging messages alone
-  misses the duplicated charge.
-- **35–55 seconds** · The safe adapter uses a unique order key. Show the
-  independent read-only ledger result, successful cleanup and exit 0.
-- **55–75 seconds** · Compare JSON measurements and JUnit assertion cases.
-  The buggy run has two failures and the safe run has none. Exit 2 means
-  an operational problem takes priority.
-- **75–90 seconds** · Only after hosted verification, show the job results
-  for this exact commit. Until then describe CI as pending.
+Stop recording with **Control–Command–Esc**. Review the video for personal
+details before sharing. Recording does not authorize publication.
 
-Verified local output excerpts from 2026-12-16, with unrelated lines omitted.
+## Narration
+
+**0–15 seconds** · An order worker can save a payment and crash before
+acknowledging the message. A retry might charge the same customer twice.
+Here’s CloudFlow Guard running locally with a healthy Floci queue service.
+
+**15–30 seconds** · Our YAML scenario sends three separate messages for
+one order. It expects one payment of ten thousand cents. Every payment
+in this demo is simulated.
+
+**30–45 seconds** · The buggy worker acknowledges all three messages.
+The runner opens the ledger independently and finds three payments
+totaling thirty thousand cents. That mismatch produces FAIL and exit one.
+
+**45–60 seconds** · The safe worker uses a unique order ID. It also
+acknowledges all three messages, but records just one payment. We get
+PASS and exit zero. Infrastructure or cleanup problems return two.
+
+**60–80 seconds** · JSON shows the measurements. JUnit shows exactly
+which assertions failed. Both queues were cleaned up. Here are the
+GitHub Actions results for this commit, including the live emulator,
+four Python versions and a clean package installation.
+
+## Recorded evidence
+
+Verified excerpts from the single Phase 7 script run with the CI wheel
+at `f050b7c` on 2026-12-16. The script was tested without recording video.
 
 ```text
 CloudFlow Guard 0.1.0
@@ -64,14 +99,6 @@ Messages sent 3  |  consumed 3
   total_cents  PASS  expected 10000, observed 10000
 ```
 
-## Show hosted results once available
-
-From the exact reviewed commit after push, use GitHub CLI. If the run
-hasn't appeared yet, wait for registration and repeat. Never substitute
-a previous run.
-
-```sh
-sha=$(git rev-parse HEAD)
-run=$(gh run list --workflow ci.yml --branch main --event push --commit "$sha" --limit 1 --json databaseId --jq '.[0].databaseId // empty')
-test -n "$run" && gh run view "$run" --json headSha,conclusion,url,jobs --jq '{headSha,conclusion,url,jobs:[.jobs[]|{name,conclusion}]}'
-```
+The buggy and safe JUnit suites contained four cases each with two and
+zero failures respectively. [Run 49903463886](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49903463886)
+verified this baseline. Use the new run for any later commit.

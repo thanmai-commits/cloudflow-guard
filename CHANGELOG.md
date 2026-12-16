@@ -10,7 +10,10 @@ interpret `0.1.0` as final under [Python version rules](https://packaging.python
 A Python beta would use a distinct version such as `0.1.0b1`. No PyPI
 publication is planned for this candidate.
 
-### Proposed release notes
+The [public beta notes](docs/RELEASE_NOTES.md) are a draft. Publication
+requires separate approval and a successful CI run on the final commit.
+
+### Highlights
 
 Test a local SQS consumer against three deliveries of one order. Compare
 a worker that records every payment with one that enforces a unique order

@@ -1,10 +1,11 @@
 # Milestones and review gates
 
-Phases 0–5 are complete. Phase 6 local verification passed. Hosted integration
-awaits verification of the Floci pull fix.
+Implementation and Phase 6 verification are complete. Phase 7 preparation
+verified the reviewed commit locally and on GitHub. Publication awaits the
+owner’s authorization and CI for the final revision.
 See [current status](PROJECT_STATUS.md) and [verification history](BUILD_LOG.md).
 The first sections retain the acceptance checks for reproducibility. Reuse
-working environments. Phase 7 is gated separately.
+working environments. Publication and outreach are separate decisions.
 
 ## 0 — Decide feasibility
 
@@ -102,16 +103,20 @@ includes the [security and license review](AUDIT.md), community files,
 [demo](DEMO.md) and [evaluation guide](EVALUATION.md).
 
 [Local results](BUILD_LOG.md) include macOS ARM64 and emulated Linux AMD64.
-Repeat the [verification commands](../CONTRIBUTING.md#verification) and
-[packaging procedure](../CONTRIBUTING.md#packaging). After owner review
-and authorized push, require all four hosted unit jobs, integration and
-packaging on the same commit. Inspect the evidence before any release
-decision. No release, tag or publication is automated.
+[Hosted verification](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49903463886)
+passed the four Python jobs, native Linux AMD64 integration and packaging
+at `f050b7c`. The earlier Docker Hub pull failure is recorded in the log.
 
-## 7 — Beta decision
+## 7 — Experimental continuation
 
-Requires reviewed candidate and separate explicit authorization for external
-publication and outreach. Repeat Phase 6 checks on a clean checkout. Conduct
-the [user study](PRODUCT_SPEC.md), document friction and prioritize fixes
-in ROADMAP.md. Record evidence for a continue, revise or stop decision.
-No automatic publishing.
+- **Preparation complete.** Verified a clean checkout of `f050b7c`, both
+  controls, the [demo](DEMO.md), hosted artifacts and checksums. Reviewed
+  [beta notes](RELEASE_NOTES.md) are a local draft.
+- **Publication pending.** The owner must approve the final documentation
+  changes and Git operations. Require green CI on the resulting full SHA,
+  then fetch that run's distributions and recompute checksums. Follow the
+  [release procedure](RELEASE.md) only with separate publication approval.
+- **Evaluation pending.** No outreach or study took place. After separate
+  approval, collect feedback from three independent teams using the
+  [evaluation guide](EVALUATION.md) before expanding scope. Record friction
+  and the evidence for continuing, revising or stopping in the roadmap.

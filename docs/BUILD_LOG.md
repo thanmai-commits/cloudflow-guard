@@ -627,3 +627,163 @@ The registry confirmed the pinned digest with cached layers. Compose
 reused the healthy container, doctor passed and all nine integration
 tests passed. Actionlint and whitespace checks passed. A new hosted
 run on the changed workflow is required before release review.
+
+## 2026-12-16 — Phase 7 final public beta preparation
+
+**Decision** · Continue with a limited experimental beta, subject to owner
+approval and external validation. No release has been published. The 12
+documentation files in the [checklist](RELEASE.md) require a new commit.
+The next candidate must pass CI on that commit before tagging. The hashes
+below apply only to the reviewed baseline. Three independent team
+evaluations remain outstanding. No contact with external teams occurred.
+
+### Repository and hosted evidence
+
+Local main, origin/main, live GitHub main and the completed push run all
+matched `f050b7ca7a16c7d2c53c65564d4356774997c818`. Clean at entry.
+No local tags, remote tags or GitHub releases returned. The private
+vulnerability reporting endpoint returned enabled, superseding the earlier
+disabled snapshot. Updated the reporting guidance. GitHub CLI 2.107.0
+used read-only access. Sandbox networking and Docker required approval.
+
+```sh
+git status -sb
+git log -4 --oneline
+git rev-parse HEAD origin/main
+git tag -l
+git ls-remote origin refs/heads/main 'refs/tags/*'
+gh release list --json tagName,isDraft,isPrerelease
+gh run list --limit 5 --json databaseId,headSha,status,conclusion,event,name
+gh api repos/thanmai-commits/cloudflow-guard/private-vulnerability-reporting --jq '.enabled'
+gh run view 49903463886 --json headSha,headBranch,event,conclusion,status,jobs,url,attempt
+gh run view 49903463886 --log
+gh api repos/thanmai-commits/cloudflow-guard/actions/runs/49903463886/artifacts
+gh run download 49903463886 --dir .tools/p7/hosted
+```
+
+[Run 49903463886](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49903463886),
+attempt 1, passed six jobs and all 68 reported steps with no skips. Read
+the four coverage artifacts and matched the counts to the logs. The runner
+reported Ubuntu 24.04.5 and the integration job checked x86_64.
+
+| Quality and unit job | Passed | Covered / total | Statement coverage |
+| --- | ---: | ---: | ---: |
+| Python 3.12.16 | 170 | 737 / 766 | 96.21% |
+| Python 3.13.18 | 170 | 738 / 766 | 96.34% |
+| Python 3.14.10 | 170 | 707 / 736 | 96.06% |
+| Python 3.15.2 | 170 | 707 / 736 | 96.06% |
+
+The failed [first run](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49901399025)
+received an authentication error during the registry pull. The next run
+used a temporary Docker CLI configuration, pulled the exact Floci 2.7.0
+digest in compose.yaml and started Compose with --pull never. Logs showed
+healthy startup, doctor success and nine passing real integration tests.
+The installed CLI job used Python 3.15.2, Docker 28.0.4 and Compose 2.38.2.
+
+Parsed both hosted JSON and XML pairs. IDs, measurements, verdicts,
+durations and cleanup agreed. All four assertion cases ran in each suite.
+
+| Hosted worker | Run ID | Sent / consumed | Rows / cents | Exit | JUnit failures |
+| --- | --- | --- | --- | --- | --- |
+| buggy | 233150c29c7449f8809c9d5a64b32462 | 3 / 3 | 3 / 30000 | 1 | 2 |
+| safe | ee19b67258284b64afaf5cfa4d2bc63e | 3 / 3 | 1 / 10000 | 0 | 0 |
+
+The queue set was unchanged. The service paused, both outage tests passed
+(including CLI exit 2), then the service resumed. Doctor's live SQS probe
+and final empty-list assertion passed. The immediate service-state.txt
+snapshot showed `floci running unhealthy 0`. The log shows less than one
+second from unpause to container removal. Functional recovery was verified.
+A later Docker health transition was not observed on the runner. Compose
+removed the project container and network successfully.
+
+### Isolated checkout and local checks
+
+Used a detached, project-local clone with independent Git objects.
+The primary checkout and virtual environment were preserved. The ordinary
+README install used the local wheel cache with network disabled. Added
+the locked tools for the unit and live suites. Fresh consumers tested
+the local and hosted wheels separately. Principal commands from the root
+and then inside the clean checkout follow.
+
+```sh
+root=$PWD
+git clone --quiet --no-hardlinks --no-checkout . .tools/p7/checkout
+cd .tools/p7/checkout
+git checkout --quiet --detach f050b7ca7a16c7d2c53c65564d4356774997c818
+git status -sb
+export PIP_NO_INDEX=1 PIP_NO_CACHE_DIR=1 PIP_FIND_LINKS="$root/.tools/p6/verified-wheels"
+"$root/.venv/bin/python" -m venv .venv
+. .venv/bin/activate
+python -m pip install .
+python -m pip check
+cloudflow version
+cloudflow validate scenarios/duplicate-order.yaml
+python -m pip install --require-hashes --only-binary=:all: -r requirements-dev.lock
+python -m pip check
+ruff check .
+ruff format --check .
+python -m pytest -q -rs tests/unit --cov=cloudflow_guard --cov-report=term-missing --cov-fail-under=80
+python -m build --no-isolation --outdir ../local
+python -m twine check --strict ../local/*
+python -m venv ../consumer
+../consumer/bin/python -m pip install ../local/*.whl
+python scripts/check_dist.py ../local ../consumer
+python -m twine check --strict ../hosted/distributions/*.whl ../hosted/distributions/*.tar.gz
+python -m venv ../hosted-consumer
+../hosted-consumer/bin/python -m pip install ../hosted/distributions/*.whl
+python scripts/check_dist.py ../hosted/distributions ../hosted-consumer
+docker compose config -q
+cloudflow doctor
+python -m pytest -q tests/integration --tb=short
+../hosted-consumer/bin/python -I scripts/check_controls.py reports/verified
+(. ../hosted-consumer/bin/activate && bash scripts/demo.sh | tee ../demo.txt)
+python scripts/audit_lock.py
+git diff --check
+```
+
+CPython 3.15.3, macOS ARM64, SQLite 3.55.0. Version 0.1.0 and offline
+validation passed. Pip checks, Ruff and both archive checks passed.
+170 unit tests passed (711/736, 96.60%), nine live tests passed. Reused
+the healthy dedicated instance. The hosted wheel reproduced exits 1 and
+0 and the exact payment counts and amounts in the table. Ran the existing
+demo script once. Its transcript included the scenario, healthy doctor,
+both verdicts, complete JSON and JUnit reports with two and zero failures.
+The separate [outage sequence](../CONTRIBUTING.md#verification) ran after
+checking for zero queues, with an EXIT trap to unpause. Two tests passed.
+Doctor passed, Docker returned to healthy and zero queues remained.
+The isolated checkout stayed clean. The Mac service was left running.
+
+### Distribution provenance and review
+
+The successful package job built both archives, passed strict Twine and
+checked installed metadata, dependencies, CLI, import origin outside the
+checkout and offline validation. Downloaded GitHub artifact 17048840136
+and separately checked its ZIP digest against the artifacts API.
+
+```sh
+gh api repos/thanmai-commits/cloudflow-guard/actions/artifacts/17048840136/zip > .tools/p7/distributions.zip
+shasum -a 256 .tools/p7/distributions.zip
+cd .tools/p7/hosted/distributions
+shasum -a 256 cloudflow_guard-0.1.0-py3-none-any.whl cloudflow_guard-0.1.0.tar.gz > SHA256SUMS
+shasum -a 256 -c SHA256SUMS
+```
+
+ZIP digest `56149719d3935bace53506d2f10be962dae8f7f38802dbe4cd6ac0a90753e7cd`.
+The two members matched the files obtained through gh run download.
+
+```text
+cb0004ad3053d56b31e7975bebba749128b00b7040cf1f6cd73e346ef282a090  cloudflow_guard-0.1.0-py3-none-any.whl
+26cc8113b9bcf751e7af2b788b1da260234e6f1443ca789814be625fcaff92cb  cloudflow_guard-0.1.0.tar.gz
+```
+
+All 22 wheel files and 67 sdist files matched their clean local build
+counterparts byte for byte after unpacking. Verified entry point, modules,
+source fixture, worker assets, package metadata and Apache-2.0 license.
+No virtual environments, runtime reports, temporary databases or real
+credentials identified. Heuristic scan of local history, files and archive
+contents flagged only known invalid URL fixtures. The live PyPI metadata
+audit returned 54 pins, 830 hashes and zero flags. See [limits](AUDIT.md).
+
+Reviewed the new documentation, syntax-checked its shell blocks and tested
+the run-selection checks against saved job data. No publication commands
+were run. Proposed commit `Document verified v0.1.0 beta candidate and publication checks`.

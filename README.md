@@ -160,10 +160,10 @@ and the [current release gate](docs/PROJECT_STATUS.md).
 
 ## Supported environments
 
-The full unit suite ran on macOS ARM64 and hosted Ubuntu AMD64 with
-CPython 3.12–3.15. Linux integration passed under Docker emulation with
-3.15.3. Hosted integration is pending. See the [matrix](docs/TECHNOLOGY_STACK.md) for
-limits. Use a POSIX main thread with default child reaping, no existing
+The unit suite ran on macOS ARM64 and hosted Ubuntu AMD64 with CPython
+3.12–3.15. [Hosted CI](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49903463886)
+passed the live Floci, outage and installed CLI checks on Linux AMD64 with
+Python 3.15.2. See the [matrix](docs/TECHNOLOGY_STACK.md) for limits. Use a POSIX main thread with default child reaping, no existing
 interval timer, SQLite 3.37+ and a local filesystem supporting hard links.
 
 ## Security and limitations

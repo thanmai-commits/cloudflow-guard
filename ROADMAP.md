@@ -1,11 +1,16 @@
 # Roadmap
 
-## Candidate review
+## Decision · experimental continuation
 
-Verify the frozen duplicate-order scenario on the hosted Linux matrix,
-review the CI artifacts and confirm a private disclosure route. Address
-reproducible correctness, cleanup, installation and safety issues first.
-A public prerelease requires a separate decision.
+The reviewed duplicate-order example passed on hosted Linux. Private
+vulnerability reporting is enabled. Recommend a limited public beta to
+learn whether real teams want this workflow. Publication and outreach
+require separate owner approval.
+
+After release, prioritize security reports, cleanup failures, incorrect
+verdicts and installation problems. Monitor registry access and distinguish
+Docker health snapshots from SQS recovery in outage diagnostics. Recheck
+pinned dependencies and action releases during maintenance.
 
 ## Before expanding the scope
 
