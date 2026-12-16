@@ -99,3 +99,12 @@ def test_file_limit(tmp_path):
     path.write_bytes(path.read_bytes() + b" ")
     with pytest.raises(ScenarioError, match="16 KiB"):
         load_scenario(path)
+
+
+def test_unknown_key_is_not_echoed_into_ci_logs(tmp_path):
+    path = tmp_path / "case.yaml"
+    path.write_text(TEXT + "private-input-key: value\n")
+    result = CliRunner().invoke(app, ["validate", str(path)])
+    assert result.exit_code == 2
+    assert "private-input-key" not in result.output
+    assert "Extra inputs" in result.output

@@ -18,7 +18,7 @@ after reservation produces an error report without acquiring a queue.
 | observed | Exact payment_count and total_cents, or payment_count_lower_bound when the 11-row observation limit is reached |
 | assertions | PASS, FAIL or SKIP per count, total, order identity and individual amount check |
 | execution | not_started for invalid worker selection, incomplete before observation or complete once observations exist |
-| cleanup | not_required when no queue required teardown, unknown for uncertain creation, succeeded after cleanup or failed if a cleanup step raised |
+| cleanup | not_required when no queue required teardown, unknown for uncertain creation, succeeded after cleanup (including confirmed queue absence) or failed if a cleanup step raised |
 | errors | Sanitized category and message pairs. No exception text, worker output, credentials or file paths |
 | status | PASS (0), FAIL (1) or ERROR (2). Operational errors override assertion mismatches |
 

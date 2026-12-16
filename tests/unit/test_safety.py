@@ -205,3 +205,18 @@ def test_sdk_setup_failure():
         checks = doctor.sqs_checks()
     assert not checks["Credential isolation"][0]
     assert not checks["SQS"][0]
+
+
+def test_inherited_sdk_monitor_cannot_publish_udp(monkeypatch):
+    monkeypatch.setenv("AWS_CSM_ENABLED", "true")
+    monkeypatch.setenv("AWS_CSM_HOST", "monitor.invalid")
+    with (
+        patch("botocore.session.socket.socket") as socket,
+        patch("botocore.httpsession.URLLib3Session.send") as send,
+        closing(local_client()) as client,
+    ):
+        raw = Mock()
+        raw.stream.return_value = [b"{}"]
+        send.return_value = AWSResponse(ENDPOINT + "/", 200, {}, raw)
+        client.list_queues()
+        socket.return_value.sendto.assert_not_called()

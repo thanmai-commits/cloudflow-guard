@@ -1,0 +1,23 @@
+name: Feature request
+description: Explain a reliability testing need and the limits of current tools
+title: "[Request] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem and impact
+      description: Describe a repeated task or defect without customer data or secrets.
+    validations:
+      required: true
+  - type: textarea
+    id: workaround
+    attributes:
+      label: Current approach
+      description: How do existing fixtures or the local scenario handle it today?
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Desired test outcome
+      description: What would change your decision to use it in CI?

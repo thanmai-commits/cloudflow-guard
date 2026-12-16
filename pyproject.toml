@@ -4,13 +4,26 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cloudflow-guard"
-version = "0.1.0.dev1"
-description = "Local reliability testing tools for cloud applications"
+version = "0.1.0"
+description = "Test local SQS consumers for duplicate payment effects using Floci and SQLite"
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Operating System :: POSIX",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
+]
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
 dependencies = ["typer>=0.29.3,<0.30", "rich>=15,<16", "boto3>=1.45.1,<1.46", "pydantic>=2.14.4,<3", "PyYAML>=6.0.5,<7"]
+
+[project.urls]
+Repository = "https://github.com/thanmai-commits/cloudflow-guard"
+Issues = "https://github.com/thanmai-commits/cloudflow-guard/issues"
+Documentation = "https://github.com/thanmai-commits/cloudflow-guard/blob/main/README.md"
 
 [project.scripts]
 cloudflow = "cloudflow_guard.cli:app"

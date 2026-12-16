@@ -94,5 +94,9 @@ def load_scenario(path: Path) -> Scenario:
         return Scenario.model_validate(data)
     except ValidationError as exc:
         error = exc.errors(include_input=False)[0]
-        location = ".".join(map(str, error["loc"])) or "scenario"
+        # Extra keys are arbitrary user input. Only print the enclosing model path.
+        fields = error["loc"]
+        if error["type"] == "extra_forbidden":
+            fields = fields[:-1]
+        location = ".".join(map(str, fields)) or "scenario"
         raise ScenarioError(f"{location!a}: {error['msg']}") from exc

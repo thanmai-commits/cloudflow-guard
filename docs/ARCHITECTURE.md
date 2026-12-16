@@ -1,6 +1,6 @@
 # CloudFlow Guard architecture
 
-Phases 2–5 implement the local [SQS boundary](#implemented-phase-2-flow),
+The candidate implements the local [SQS boundary](#implemented-phase-2-flow),
 scenario loader, Python execution API and [CLI reporting](REPORTS.md).
 
 ## Execution pipeline
@@ -9,23 +9,22 @@ One Python process owns each run. A short-lived trusted Python adapter runs
 the application. Floci supplies SQS and SQLite records simulated effects.
 
 ```mermaid
-flowchart LR
-  Y[YAML] --> V[Strict offline validation]
-  V --> E[Resolve explicit Python worker]
-  E --> Q[Owned Floci queue and private state]
-  Q --> I[Inject equal bodies with distinct IDs]
-  I --> W[Bounded worker]
-  W -->|Commit before acknowledgement| D[(SQLite)]
-  W -->|Acknowledged IDs| A[Verify receipt]
-  D --> O[Observe payments read only]
-  A --> O
-  O --> C[Cleanup]
-  Q -->|Errors| C
-  I -->|Errors| C
-  W -->|Errors| C
-  A -->|Errors| C
-  C --> R[Snapshot confirmed progress and cleanup]
-  R --> J[Publish JSON and JUnit]
+flowchart TD
+  Y[YAML scenario] --> V[CLI validation]
+  V --> R[Reserve private report directory]
+  R --> E[Execution engine checks trusted worker path]
+  E --> Q[Own local Floci SQS queue and inject copies]
+  E -->|After confirmed sends| W[Trusted Python worker]
+  Q -->|Receive| W
+  W -->|Commit| D[(SQLite ledger)]
+  W -->|Acknowledge after commit| Q
+  W -->|Exit and receipt| A[Check exact message IDs]
+  A --> O[Independent payment observation]
+  D -->|Read only| O
+  O --> C[Clean up owned queue, client and state]
+  E -->|Execution errors| C
+  C --> S[Snapshot confirmed progress and cleanup]
+  S --> J[Publish JSON and JUnit XML]
   J --> T[Terminal verdict and exit code]
 ```
 
@@ -48,7 +47,8 @@ flowchart LR
 5. Context managers unwind on success, failure and Python exceptions including
    KeyboardInterrupt. Worker timeout triggers group termination and a 250 ms
    grace period before kill and a one-second reap wait. Verified queue cleanup
-   has a separate five-second budget. The client closes and private state is
+   has a separate five-second budget including a final exact-name lookup.
+   Only QueueDoesNotExist confirms removal after a successful delete. The client closes and private state is
    removed even if queue deletion raises. Abrupt process death or uncertain
    creation may require manual investigation of the named queue.
 
@@ -78,6 +78,13 @@ Worker argv, each item passed separately using subprocess with shell disabled.
 ```text
 <sys.executable> <absolute-worker.py> --queue-url <validated-url> --endpoint http://127.0.0.1:4566 --state-dir <absolute-private-dir> --expected-inputs 3
 ```
+
+To test another implementation, adapt the [example consumer](../examples/order_worker.py)
+to call the application, acknowledge only committed inputs, and expose the
+actual closed ledger and receipt described below. Keep queue selection and
+assertions in the runner. No plugin loader, arbitrary SQL or YAML commands
+are supported. If the worker cannot expose genuine local effects, a synthetic
+second ledger would test only the adapter.
 
 The worker starts in the private directory in a new process group with no
 stdin, no shell and only a fixed PATH and two Python isolation flags. Combined
@@ -151,7 +158,7 @@ a different consistency design.
   /dev/null for both files, restrict model loading to SDK data and bypass
   metadata credential discovery with explicit dummy keys and us-east-1. Use a fresh Boto3 session,
   [Botocore configuration](https://botocore.amazonaws.com/v1/documentation/api/latest/reference/config.html)
-  with empty proxies, total_max_attempts=1 and short connect/read limits
+  with client-side UDP monitoring disabled in the SDK session, empty proxies, total_max_attempts=1 and short connect/read limits
   under the engine network budget. Guard the final request destination on every
   attempt. Bound the full run as well as individual operations.
 - [CreateQueue can return an existing queue](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_CreateQueue.html).
@@ -180,14 +187,15 @@ flowchart LR
   V --> B[Test body]
   B --> F[Finally recheck owner]
   F --> R[Delete verified queue]
-  R --> P[Confirm absent by list and lookup]
+  R --> P[Confirm missing by exact lookup]
+  P --> X[Live tests also check queue listing]
 ```
 
 The engine and integration tests enter the ownership context. The adapter generates
 independent UUIDs for the name and ownership tag. A failed lookup other than
 QueueDoesNotExist aborts creation. A rejected creation URL leaves the queue
 for manual investigation. With a validated creation URL, cleanup rechecks
-the tag even when the test raises. Errors propagate to the caller. ListQueues
+the tag even when the test raises. Only one deletion attempt is made. Errors propagate to the caller. ListQueues
 is a single-page connectivity probe for a small dedicated emulator.
 
 The client uses two-second connect and three-second read timeouts, one

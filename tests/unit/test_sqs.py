@@ -14,7 +14,13 @@ class Missing(Exception):
 def client():
     sqs = Mock()
     sqs.exceptions.QueueDoesNotExist = Missing
+
+    def mark_deleted(**kwargs):
+        sqs.get_queue_url.side_effect = Missing
+        return sqs.delete_queue.return_value
+
     sqs.delete_queue.return_value = {"ResponseMetadata": {"HTTPStatusCode": 200}}
+    sqs.delete_queue.side_effect = mark_deleted
 
     def create(QueueName, tags):
         url = QUEUE_BASE + QueueName

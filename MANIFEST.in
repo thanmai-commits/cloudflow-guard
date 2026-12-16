@@ -1,0 +1,7 @@
+include compose.yaml requirements-dev.lock CHANGELOG.md CONTRIBUTING.md CODE_OF_CONDUCT.md SECURITY.md ROADMAP.md
+recursive-include docs *.md
+recursive-include examples *.py
+recursive-include scenarios *.yaml
+recursive-include tests *.py
+recursive-include scripts *.py
+include scripts/demo.sh .github/workflows/ci.yml

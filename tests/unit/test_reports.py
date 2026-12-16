@@ -74,7 +74,13 @@ def client(monkeypatch):
 
     sdk.create_queue.side_effect = create
     sdk.send_message.side_effect = send
+
+    def mark_deleted(**kwargs):
+        sdk.get_queue_url.side_effect = Missing
+        return sdk.delete_queue.return_value
+
     sdk.delete_queue.return_value = {"ResponseMetadata": {"HTTPStatusCode": 200}}
+    sdk.delete_queue.side_effect = mark_deleted
     monkeypatch.setattr(engine, "local_client", lambda: sdk)
     return sdk
 
@@ -296,4 +302,21 @@ def test_actual_worker_timeout_exit_code(client, tmp_path):
     data, _ = read(root)
     assert data["errors"][0]["category"] == "timeout"
     assert data["cleanup"] == "succeeded"
+    client.delete_queue.assert_called_once()
+
+
+def test_delete_ack_without_removal_is_an_error(client, tmp_path):
+    client.delete_queue.side_effect = None
+    with (
+        patch.object(engine, "run_worker"),
+        patch.object(engine, "verify_receipt", return_value=CONFIG.copies),
+        patch.object(
+            engine, "observe", return_value=Observation(1, 10000, (), True, True)
+        ),
+    ):
+        result = invoke(tmp_path)
+    assert result.exit_code == 2
+    data, suite = read(tmp_path)
+    assert data["cleanup"] == "failed" and data["status"] == "ERROR"
+    assert suite.find("testcase/error").get("type") == "cleanup"
     client.delete_queue.assert_called_once()

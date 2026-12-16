@@ -474,3 +474,125 @@ contains the actual buggy JSON. Controlled failures covered interrupted
 execution, lost receipts, failed deletion, failed second publication, invalid
 state, output isolation and secret redaction. Phase 6 and release work remain
 pending approval.
+
+## 2026-12-16 — Phase 6 local release candidate
+
+Started clean on main. `git log -4 --oneline`, `git status -sb` and
+`git ls-remote origin refs/heads/main` confirmed Phase 5 commit 71bd288
+at the local and remote tips. Rechecked before handover. No previous
+workflow. GitHub API reported public visibility, Actions enabled and
+private vulnerability reporting disabled. No repository settings changed.
+Sandbox DNS, Docker and loopback restrictions required authorized retries.
+
+### Decisions and findings
+
+- Documented [GitHub prerelease semantics](../CHANGELOG.md) before setting
+  the distribution version to 0.1.0. Kept Python >=3.12, Apache-2.0 and
+  all dependency pins. The PyPI project JSON endpoint for cloudflow-guard
+  returned 404. No public listing observed. This neither reserves the name
+  nor establishes permission to publish.
+- Read the Python support table, Ubuntu 24.04 x64 runner information and
+  stable actions/python-versions manifest. Matched latest official action
+  releases against git tags, verified GitHub commits and action inputs.
+  See [pins and platform evidence](TECHNOLOGY_STACK.md).
+- Built separate unit, integration and package jobs. Read-only permissions,
+  no stored checkout credentials, timed jobs, cancellation of obsolete
+  runs, project-specific teardown and seven-day artifacts. Automated
+  distribution checks run the installed CLI outside the checkout.
+- Three new tests failed on the prior implementation. Reproduced UDP
+  monitoring through a mock, disclosure of an extra YAML key and false
+  cleanup success when a delete acknowledgement left a queue visible.
+  All passed after the [targeted fixes](AUDIT.md). No worker redesign.
+- Reviewed 54 pinned releases including transitive and platform dependencies.
+  PyPI returned zero active listed advisories, all 830 hashes matched
+  non-yanked files. Offline uv comparison was identical below the generated
+  header. All four existing Linux target inventories matched 52 applicable
+  pins each. Scanned four local commits and their blobs (86 objects) plus
+  tracked and pending files without printing suspected values. Only known
+  invalid URL fixtures matched. Recheck after any later changes.
+
+### Commands and results
+
+Principal commands from the root. The primary editable install needed
+a metadata refresh. Existing dependencies and local runtimes were reused.
+
+```sh
+. .venv/bin/activate
+python -m pip install --no-index --no-deps --no-build-isolation -e .
+.tools/bin/uv --cache-dir .tools/cache pip compile pyproject.toml --extra dev --universal --generate-hashes -o .tools/p6/check.lock --offline -q
+python scripts/audit_lock.py
+.tools/p6/actionlint .github/workflows/ci.yml
+ruff check .
+ruff format --check .
+python -m pip check
+python -m pytest -q -rs tests/unit --cov=cloudflow_guard --cov-report=term-missing --cov-fail-under=80
+docker compose config -q
+cloudflow version
+cloudflow doctor
+cloudflow validate scenarios/duplicate-order.yaml
+python -m pytest -qs tests/integration --tb=short
+python -I scripts/check_controls.py reports/p6
+git diff --check
+git status --short -uall
+```
+
+Mac CPython 3.15.3 passed 170 unit tests (711/736 statements), nine real
+integration tests and two paused-service tests. Ran the separate
+[EXIT-trapped outage sequence](../CONTRIBUTING.md#verification) after all
+live tests finished. CLI outage exit 2. Doctor passed on unpause. Docker
+briefly showed unhealthy, then reported running healthy. Zero remaining
+queues. The dedicated Mac emulator remains running.
+
+The early wheel-only build warned about community files still being
+written. Full builds after adding them passed. Used ignored output roots
+to keep existing development artifacts intact. Verified the cached wheel
+set with pip download and the lock's hashes. Repeated the following in
+isolated environments, replacing only CloudFlow Guard in the four existing
+audit environments.
+
+```sh
+python -m pip download --no-index --find-links .tools/audit/mac --require-hashes --only-binary=:all: -r requirements-dev.lock -d .tools/p6/verified-wheels
+python -m build --no-isolation --outdir .tools/p6/dist
+python -m twine check --strict .tools/p6/dist/*
+python -m venv .tools/p6/consumer
+.tools/p6/consumer/bin/python -m pip install --no-index --find-links .tools/p6/verified-wheels .tools/p6/dist/*.whl
+python scripts/check_dist.py .tools/p6/dist .tools/p6/consumer
+```
+
+Both distributions passed strict checks, metadata, license and content
+inspection. In a fresh environment the wheel resolved 20 runtime packages,
+passed pip check, imported from site-packages and exposed the installed
+version and offline validator. The [demo recording sequence](DEMO.md)
+ran in a clean wheel environment. Separate installed-wheel control results
+under reports/p6-wheel were verified with scripts/check_controls.py.
+
+| Worker | Run ID | Sent / consumed | Payments / cents | Exit | JUnit failures / cases |
+| --- | --- | --- | --- | --- | --- |
+| buggy | 8d1e8e2d7491468d94d675c03b55e20b | 3 / 3 | 3 / 30000 | 1 | 2 / 4 |
+| safe | 4ef19acb3e3044feb5650b4714472eb1 | 3 / 3 | 1 / 10000 | 0 | 0 / 4 |
+
+Both JSON and XML matched IDs, amounts, verdicts, durations and successful
+cleanup. The initial primary controls used run IDs
+4beb8a0a502e435291d9a7ee11b9bf15 and ca29477c0aed44888c6c65dbab7b1d52.
+
+For each existing Mac wheel environment ran pip install --no-index --no-deps
+--force-reinstall with the candidate wheel, pip check, version, validation
+and python -m pytest -q -rs tests/unit. 3.12.16 passed 169, skipping only
+the waitid ownership test. The descendant regression passed via kqueue.
+3.13.18, 3.14.11 and 3.15.3 each passed 170 without skips.
+
+The local Linux probe ran two temporary Docker containers with
+`--platform linux/amd64`, no published ports, an isolated network namespace
+and the [verified digests](TECHNOLOGY_STACK.md#phase-6-ci-selection).
+Reused the locked linux15 dependencies, installed the wheel and ran pip
+check, version, validation, pytest tests/unit with coverage, pytest
+tests/integration and scripts/check_controls.py. The x86_64 interpreter
+reported CPython 3.15.3, SQLite 3.40.1 and waitid. 170 unit passed
+(708/736 statements), nine live passed, controls matched 1 and 0, and
+zero queues remained. Temporary containers removed. Docker Desktop used
+emulation. The hosted native run and Linux outage remain pending.
+
+Ruff, formatting, pip check, actionlint 1.7.12 and whitespace passed.
+Local Phase 6 ready for owner review. Proposed commit
+`Prepare CloudFlow Guard v0.1.0 beta with verified cleanup and Linux CI`.
+No commit, push, tag, publication, external study or Phase 7 work.

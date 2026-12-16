@@ -1,0 +1,29 @@
+name: Bug report
+description: Reproduce an incorrect local outcome or installation problem
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        For suspected vulnerabilities follow SECURITY.md. Remove secrets, personal paths and real order data.
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include commit or cloudflow version, OS, architecture, Python, Docker and Compose versions.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction
+      description: Use synthetic inputs and a reviewed adapter. Include commands and emulator state.
+    validations:
+      required: true
+  - type: textarea
+    id: outcome
+    attributes:
+      label: Expected and actual behavior
+      description: Include the exit code, verdict, observed counts and cleanup status if available.
+    validations:
+      required: true

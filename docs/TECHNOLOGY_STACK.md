@@ -9,27 +9,35 @@ and [release record](https://www.python.org/downloads/release/python-3153/)
 identify 3.15.3, released December 8, as the latest stable patch at review.
 Prefer supported security patches within each minor. No exact patch is required.
 
-| CPython tested | Role | Phase 4 macOS ARM64 wheel unit tests | Linux AMD64 |
+| Stable CPython | macOS 27.3 ARM64 wheel unit tests | Linux AMD64 local wheel tests | Hosted Ubuntu 24.04 x64 |
 | --- | --- | --- | --- |
-| 3.15.3 | Primary development | 144 passed | Wheels resolved |
-| 3.14.11 | Supported | 144 passed | Wheels resolved |
-| 3.13.18 | Supported | 144 passed | Wheels resolved |
-| 3.12.16 | Consumer minimum | 144 passed | Wheels resolved |
+| 3.12.16 | 169 passed, 1 skipped | Dependency inventory only | Pending |
+| 3.13.18 | 170 passed | Dependency inventory only | Pending |
+| 3.14.11 | 170 passed | Dependency inventory only | Pending |
+| 3.15.3 | 170 passed | 170 unit and 9 integration passed under emulation | Pending |
+
+The 3.12 Mac build lacks waitid. Only the foreign-reaper waitid test
+skipped. Its kqueue fallback passed the descendant regression. Other rows
+had no skips in executed suites. Mac SQLite was 3.55.0. The Mac 3.15.3
+environment also passed nine live and two controlled outage tests.
+Linux 3.15.3 used Debian Bookworm, SQLite 3.40.1 and waitid under Docker
+Desktop AMD64 emulation. Both environments passed real worker and report
+checks. Native Linux CI remains a release gate.
 
 3.12 remains inside [upstream security support](https://devguide.python.org/versions/)
-until October 2028 and passes the same tests. Keep requires-python >=3.12
+until October 2028. Keep requires-python >=3.12
 and Ruff py312 aligned. Earlier minors are unsupported. Newer minors,
 prereleases, alternative implementations and free-threaded builds are outside
 the verified matrix. Package metadata allows future minors without promising
-support. No hosted CI exists yet. Run all four minors when introducing CI.
+support. The workflow requires all four stable minors.
 
 ## Dependencies
 
-The selected versions below matched the latest stable PyPI releases on the
-audit date. Links lead to upstream distribution metadata. The Python column
+The selected versions below are the Phase 1.5 baseline. Phase 6 verified
+the pinned releases again without a general upgrade. Links lead to upstream distribution metadata. The Python column
 shows declared minimums. All permit the tested range. Some classifiers stop
 at 3.14, including Boto3 and Botocore. The evidence for 3.15 is local tests
-and an offline stubbed client call, with live Floci checks on 3.15 in Phase 2.
+and live Floci control runs.
 
 | Package | Previous requirement | Selected | Python | Role and decision |
 | --- | --- | --- | --- | --- |
@@ -55,7 +63,7 @@ All 54 resolved releases returned no listed vulnerabilities or yanks in
 [PyPI release JSON](https://docs.pypi.org/api/json/) at review. This is
 point-in-time registry evidence, not a security guarantee. Review advisories,
 maintenance and licenses again on lock changes. No existing direct pin needed
-a newer release. The CLI uses Boto3 for local diagnostics. Phase 3 uses Pydantic and PyYAML at runtime.
+a newer release. The CLI uses Boto3 for diagnostics and execution and Pydantic and PyYAML for validation.
 
 ## Reproducibility and platform boundaries
 
@@ -69,12 +77,13 @@ resolver input. Consumer ranges permit updates within tested release lines.
   Native wheels included Pydantic Core, PyYAML, coverage and Ruff. No local
   compilation required. The other Python minors used project-local runtimes.
 - Linux checks targeted x86_64 manylinux glibc 2.28 with platform markers,
-  including Linux-only dependencies. No Linux runtime or GitHub runner ran.
+  including Linux-only dependencies. All 52 applicable pins matched each of
+  the four stored Linux inventories. See runtime evidence above.
 - Docker Desktop engine and CLI 29.10.1 and Compose 5.8.1 responded locally.
   The pinned Floci deployment below was verified locally.
 - For [GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions),
   verify maintained releases and upstream full commit SHAs, supported runner
-  images and APIs. Keep least privilege. No image or action selected here.
+  images and APIs. Keep least privilege. See the verified pins below.
 
 ## Phase 2 infrastructure decision
 
@@ -90,14 +99,14 @@ sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
 ```
 
 The index contains linux/arm64 and linux/amd64. Docker Desktop ran the native
-ARM64 variant. AMD64 execution remains untested. The image supplies
+ARM64 variant. The AMD64 variant also ran under emulation in Phase 6. The image supplies
 /usr/local/bin/healthcheck.sh. Its [health endpoint](https://floci.io/floci/configuration/endpoints/)
 returned UP, aws, version 2.7.0 and SQS running on port 4566.
 
 [Floci SQS](https://floci.io/floci/services/sqs/) supports JSON and Query.
 Verified ListQueues, CreateQueue with tags, GetQueueUrl, ListQueueTags and
-DeleteQueue via Boto3 JSON. Documented send, receive, visibility and message
-deletion operations remain untested. The default host can be localhost and
+DeleteQueue via Boto3 JSON. Later runs verified sends, receives and message
+deletion. Visibility timeout behavior remains outside the experiment. The default host can be localhost and
 the AWS strategy can return remote-looking URLs. Use the numeric base URL
 and floci strategy explicitly. Emulator responses do not establish AWS parity.
 
@@ -107,5 +116,40 @@ The locked PyYAML 6.0.5 and Pydantic 2.14.4 are runtime requirements for
 offline validation. No lock changes or new third-party libraries were needed.
 The subprocess and deadline controls target POSIX main-thread execution.
 Use SQLite 3.37+ for [table introspection](https://www.sqlite.org/pragma.html#pragma_table_list).
-All four tested macOS interpreters used SQLite 3.55.0. Only the primary
-3.15.3 environment ran live Floci worker tests.
+All four tested macOS interpreters used SQLite 3.55.0. Live worker tests used CPython 3.15.3.
+
+## Phase 6 CI selection
+
+On 2026-12-16 the [official Python manifest](https://github.com/actions/python-versions/blob/main/versions-manifest.json)
+listed stable Linux x64 builds for Ubuntu 24.04 on every patch in the
+table. The [hosted runner reference](https://docs.github.com/en/actions/reference/runners/github-hosted-runners)
+identifies the standard ubuntu-24.04 label as x64. Request minor versions,
+disallow prereleases and record the actual interpreter in job logs.
+No experimental row and no allowed failures.
+
+Matched latest official releases to git ls-remote tag refs and GitHub's
+verified commit responses, then checked each action.yml and Node 24 runtime.
+
+| Action | Full verified SHA |
+| --- | --- |
+| [checkout v7.0.1](https://github.com/actions/checkout/releases/tag/v7.0.1) | 3d3c42e5aac5ba805825da76410c181273ba90b1 |
+| [setup-python v7.1.0](https://github.com/actions/setup-python/releases/tag/v7.1.0) | 6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 |
+| [upload-artifact v7.0.2](https://github.com/actions/upload-artifact/releases/tag/v7.0.2) | cf430e030ddbb5b0abf93d22962f4752f3646cd9 |
+
+[Actionlint 1.7.12](https://github.com/rhysd/actionlint/releases/tag/v1.7.12)
+was a local syntax check only. Verified the Darwin ARM64 archive against
+the upstream release asset SHA-256. No new project dependencies.
+See the [inventory and advisory review](AUDIT.md).
+
+The isolated AMD64 test used the [official Python image](https://hub.docker.com/_/python)
+3.15.3-slim-bookworm and the pinned Floci index's AMD64 member.
+
+```text
+python sha256:1fdcfa3452e1f7d12961e976f94f6f6f2b70f01970d636606c022f1e70bd7454
+floci  sha256:94a3fd95f8ea95db5c1ca485e394c7fd6858c90226c0817fafdd5f383cb4fd30
+```
+
+The Python container shared the network namespace of the temporary Floci
+container with external networking disabled. No published port or Docker
+socket. Dependencies came from the existing Linux target for 3.15. The
+hosted integration job exercises Compose and doctor directly on the runner.

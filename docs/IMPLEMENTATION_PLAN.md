@@ -1,9 +1,9 @@
 # Milestones and review gates
 
-Phases 0 through 5 are complete locally. Phase 6 awaits explicit approval.
+Phases 0–5 are complete. Phase 6 local verification passed. Hosted CI awaits review and push.
 See [current status](PROJECT_STATUS.md) and [verification history](BUILD_LOG.md).
 The first sections retain the acceptance checks for reproducibility. Reuse
-working environments. Commands for Phases 6–7 describe future work only.
+working environments. Phase 7 is gated separately.
 
 ## 0 — Decide feasibility
 
@@ -93,22 +93,19 @@ python -m pytest tests/unit tests/integration
 
 ## 6 — Release candidate
 
-Requires repeatable local outcomes. Test all supported Python minors. Add Linux CI with read-only contents,
-verified upstream action SHAs, separate Docker-free unit and real integration
-jobs, readiness checks and unconditional Compose teardown. Integration tests
-must assert exact CLI statuses and values for both controls. Verify wheel
-installation in a fresh environment. Review resource boundaries, licenses,
-security policy, issue and PR templates, changelog, roadmap and README with
-Mermaid, sourced comparison, setup, contract, limitations and contribution
-steps. Aim for 80% core coverage and review missed failure paths.
+Implemented the [read-only workflow](../.github/workflows/ci.yml), verified
+action pins, hash-locked installs, four stable Python minors, an 80% minimum
+statement coverage gate, real Floci with an isolated outage and unconditional
+Compose teardown, and a fresh wheel installation check. The candidate also
+includes the [security and license review](AUDIT.md), community files,
+[demo](DEMO.md) and [evaluation guide](EVALUATION.md).
 
-```sh
-ruff check .
-ruff format --check .
-python -m pytest tests/unit --cov=cloudflow_guard --cov-report=term-missing
-python -m pytest tests/integration
-python -m build --no-isolation
-```
+[Local results](BUILD_LOG.md) include macOS ARM64 and emulated Linux AMD64.
+Repeat the [verification commands](../CONTRIBUTING.md#verification) and
+[packaging procedure](../CONTRIBUTING.md#packaging). After owner review
+and authorized push, require all four hosted unit jobs, integration and
+packaging on the same commit. Inspect the evidence before any release
+decision. No release, tag or publication is automated.
 
 ## 7 — Beta decision
 

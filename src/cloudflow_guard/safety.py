@@ -61,6 +61,8 @@ def local_client(endpoint: str = ENDPOINT):
         "config_file": os.devnull,
         "credentials_file": os.devnull,
         "defaults_mode": "standard",
+        # SDK metrics otherwise use an independent, environment-directed UDP socket.
+        "csm_enabled": False,
         "ca_bundle": None,
     }.items():
         store.set_config_variable(key, value)

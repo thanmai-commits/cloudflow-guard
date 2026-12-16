@@ -1,8 +1,7 @@
-# CloudFlow Guard v0.1.0 proposal
+# CloudFlow Guard v0.1.0 experimental beta
 
-The approved scope is a narrow local experiment. Infrastructure is complete
-through Phase 5, including both example workers and CLI reports. The scenario below is the validated fixture. See [current
-status](PROJECT_STATUS.md). Demand for a separate CLI remains unproven.
+The approved scope is a narrow local experiment. The local candidate includes both example workers and CLI reports. Hosted
+verification is pending. See [current status](PROJECT_STATUS.md). Demand for a separate CLI remains unproven.
 
 ## Problem and audience
 
@@ -78,4 +77,4 @@ diagnose a stopped emulator unaided. Record time, adapter changes, confusing
 verdicts and whether they would keep the test in CI. Compare with their own
 pytest setup. If they must invent a second ledger just to pass, revisit the
 observation contract. Seek repeat use before expanding scope. No interviews
-or adoption evidence yet.
+or adoption evidence yet. Follow the [three-team guide](EVALUATION.md).

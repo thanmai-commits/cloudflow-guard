@@ -1,61 +1,58 @@
 # CloudFlow Guard handover
 
-**2026-12-16 · Phase 5 verified · 0.1.0.dev1**
+**2026-12-16 · Phase 6 local checks passed · 0.1.0 candidate**
 
-Local main and cached origin/main started at 08e8825. Changes since then
-are local and uncommitted. No live remote check this session.
+At review, local main, cached origin/main and live GitHub main all resolved
+to `71bd28828cfb43db7198a9146ff97631d8373786` (Phase 5). The working tree
+was clean at entry. Phase 6 is local and unstaged. The repository is public.
+Actions is enabled. This workflow has no hosted result yet.
 
 ## Delivered scope
 
-- Phase 0 defined the [scenario and product scope](PRODUCT_SPEC.md).
-- Phases 1 and 1.5 delivered packaging, version and doctor commands, locked
-  dependencies and Python 3.12–3.15 compatibility checks.
-- Phase 2 established isolated loopback SQS, ownership tags and verified cleanup.
-- Phase 3 added offline validate, strict schema and deadline-bound injection
-  of separate messages with identical business data. 109 unit tests, four
-  live tests and one separate paused-service test passed on CPython 3.15.3.
-  Doctor recovered after unpause. See [build evidence](BUILD_LOG.md).
+- Phases 0–1.5 defined the [product](PRODUCT_SPEC.md), package, CLI,
+  interpreter policy and hashed development lock.
+- Phases 2–4 added dedicated loopback Floci, owned SQS queues, strict
+  offline YAML validation, repeated messages, trusted foreground Python
+  workers, exact ID receipts and independent read-only SQLite observation.
+- Phase 5 delivered CLI execution, bounded group cleanup before reaping,
+  operational error precedence and sanitized [JSON and JUnit](REPORTS.md).
+- Phase 6 added [CI](../.github/workflows/ci.yml), distribution checks,
+  community guidance and [demo](DEMO.md). Disabled SDK UDP telemetry,
+  suppressed unexpected key names in validation logs and required exact
+  queue absence after delete. No new application features or dependencies.
 
-- Phase 4 delivered the [Python execution API](../README.md#compare-the-example-workers),
-  trusted subprocess handling, receipt verification and independent SQLite
-  observations. Both adapters consumed three distinct messages. The buggy
-  ledger had three rows totaling 30000 cents and failed both expectations.
-  The safe ledger had one row totaling 10000 cents and passed.
+## Candidate verification
 
-- Phase 5 delivered [public CLI execution](../README.md#compare-the-example-workers),
-  sanitized [JSON and JUnit reports](REPORTS.md), operational error precedence
-  and worker process-group cleanup before reaping the leader.
+| Check | Local evidence |
+| --- | --- |
+| macOS ARM64 | CPython 3.15.3, 170 unit passed, 711/736 statements (96.60%), 9 live and 2 paused-service tests passed |
+| Existing Mac wheel environments | 3.13.18, 3.14.11 and 3.15.3 each passed 170. 3.12.16 passed 169 with one waitid-only skip. Its kqueue path passed. |
+| Linux AMD64 under Docker emulation | CPython 3.15.3, 170 unit passed, 708/736 statements (96.20%), 9 live passed against the AMD64 Floci image |
+| Controls | Both sent and consumed 3 distinct IDs. Buggy returned 1 with 3 payments / 30000 cents. Safe returned 0 with 1 / 10000. Outage returned 2. |
+| Reports and cleanup | Both JSON and JUnit pairs checked. Unrelated queues preserved. Final listing empty. Mac Floci resumed and healthy. |
+| Tooling | Ruff lint and format, pip check, actionlint, build, strict Twine, runtime-only wheel install, offline validation and whitespace checks passed. |
+| [Audit](AUDIT.md) | 54 pins, 830 verified hashes, zero active PyPI advisories listed. No real credential identified in local history or pending files. |
 
-## Current verification
+See [compatibility](TECHNOLOGY_STACK.md) and [verification history](BUILD_LOG.md).
+The [version decision](../CHANGELOG.md) reserves the prerelease flag for
+GitHub. Python treats the built 0.1.0 distribution as final. No publication.
 
-On macOS ARM64 and CPython 3.15.3, 167 unit tests passed with 97% statement
-coverage, nine live Floci tests passed and two separate paused-service tests
-passed. CLI controls each sent and consumed three messages. Buggy exited 1
-with 3 rows and 30000 cents. Safe exited 0 with 1 row and 10000 cents.
-Both report pairs parsed, cleanup succeeded and zero queues remained.
-The dedicated container was left running. Ruff, pip check, package build,
-strict Twine and whitespace checks passed.
+## Boundaries and review gate
 
-Targeted macOS 3.12 tests passed on the kqueue path (39 passed, one
-waitid-only test skipped). Phase 4's full wheel matrix is historical.
-See [commands and evidence](BUILD_LOG.md) for scope and limitations.
+Keep the emulator dedicated. Uncertain creates can leave resources. Never
+sweep queues. Workers run with the user's permissions. Receipts require
+honest instrumentation. Use a POSIX main thread with default child reaping
+and no competing timer. Detached descendants and forced termination can
+escape cleanup. Use trusted local storage with hard links and SQLite 3.37+.
+Discard incomplete report pairs. This experiment models logical duplicates
+and simulated payments only.
 
-## Limits and next steps
-
-Use the dedicated pinned emulator. The engine requires a POSIX main thread
-without another interval timer. SDK routing cannot sandbox other code. Tag
-verification and deletion are separate operations. Inspect uncertain creates
-individually and never sweep queues. Linux AMD64 runtime remains untested.
-
-Workers are trusted code. A matching receipt establishes reported input
-coverage, not proof against dishonest adapters. This tests simulated payments
-and repeated logical events only. No external payment system is involved.
-
-Use default SIGCHLD handling and a trusted report root supporting hard links.
-The runner handles same-group descendants under its foreground worker contract.
-Forced termination, detached processes and concurrent child reapers are outside
-that contract. Each file is published separately. Discard incomplete artifacts.
-
-Await explicit approval for [Phase 6](IMPLEMENTATION_PLAN.md#6--release-candidate).
-Hosted CI, Linux verification and release preparation remain open. No commit,
-push, tag or publication is authorized by this handover.
+1. Review the unstaged scope and authorize Git operations separately.
+2. Require native hosted Ubuntu AMD64 CI for the exact reviewed commit.
+   Inspect all four unit rows, live controls, outage, teardown and package
+   artifacts. Local emulation leaves hosted execution unverified.
+3. Private vulnerability reporting is disabled. Consider enabling it before
+   inviting testers. [SECURITY.md](../SECURITY.md) describes the fallback.
+4. Decide separately whether to authorize Phase 7 and a GitHub prerelease.
+   [Three independent team evaluations](EVALUATION.md) are pending and
+   required before expanding scope. No tag, release, PyPI upload or outreach.

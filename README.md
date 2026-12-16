@@ -1,178 +1,197 @@
 # CloudFlow Guard
 
-CloudFlow Guard tests whether repeated delivery of one business event causes
-duplicate side effects. The local example sends separate SQS messages with
-identical order data, then counts simulated payments in SQLite. This models
-logical duplicates, not AWS replica failures or internal redelivery timing.
+**Does processing the same order three times produce three payments?**
+CloudFlow Guard sends duplicate order events to a local SQS emulator, runs
+your Python worker and checks the payment ledger independently. A single
+command returns a verdict and machine-readable evidence for CI.
 
-**Development build 0.1.0.dev1** provides `version`, `doctor`, `validate`
-and `run`. Each completed run produces a terminal verdict, JSON and JUnit XML.
-See the [project handover](docs/PROJECT_STATUS.md) for verification evidence.
+**Experimental v0.1.0 candidate** · [Verification status](docs/PROJECT_STATUS.md)
+· [60–90 second demo](docs/DEMO.md) · [Report schema](docs/REPORTS.md)
 
-## Install from a checkout
+## Why test the effect?
 
-Develop with CPython 3.15. The tested range on Apple Silicon is 3.12–3.15.
-See the [compatibility matrix](docs/TECHNOLOGY_STACK.md) for platform limits.
-For a new checkout run `python3.15 -m venv .venv` before activation.
+[Standard SQS queues can deliver a message more than once](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/SQSDeveloperGuide/standard-queues-at-least-once-delivery.html).
+A consumer can commit a payment and crash before acknowledging the message.
+Even if every delivery eventually gets acknowledged, a customer could be
+charged twice. This experiment uses separate message IDs with identical
+order data and simulated payments. It makes that business invariant testable
+without an AWS account.
+
+Backend developers and SREs can compare handlers or keep a regression in CI
+when a local worker can expose its real effects through SQLite.
+
+| Tool | How it fits |
+| --- | --- |
+| [Floci](https://floci.io/floci/services/sqs/) | Supplies the local SQS API used by both the runner and worker. CloudFlow Guard adds a scenario, lifecycle and business assertions. |
+| [Moto](https://docs.getmoto.org/en/latest/docs/services/sqs.html) | Mocks SQS operations for tests. This demo uses a separate Floci service and worker process. |
+| [pytest fixtures](https://docs.pytest.org/en/stable/how-to/fixtures.html) | Can implement this entire check. Keep an existing fixture if it's simpler. The CLI standardizes inputs, exits and reports across workers. |
+| [AWS Lambda Powertools](https://docs.aws.amazon.com/powertools/python/latest/utilities/idempotency/) | Helps applications implement idempotency. An independent ledger check can test the resulting effect. |
+
+## How it works
+
+```mermaid
+flowchart TD
+  Y[YAML scenario] --> V[CLI validation]
+  V --> E[Execution engine]
+  E -->|Send equal payloads| Q[Local Floci SQS]
+  E -->|Start| W[Trusted Python worker]
+  Q -->|Distinct messages| W
+  W -->|Commit| D[(SQLite ledger)]
+  W -->|Acknowledge| Q
+  W -->|Receipt| O[Verify IDs and independently observe payments]
+  D -->|Read only| O
+  O --> C[Clean up owned resources]
+  E -->|Execution error| C
+  C --> R[Publish JSON and JUnit]
+  R --> T[Terminal verdict and exit code]
+```
+
+## Quick start
+
+From a reviewed [repository checkout](https://github.com/thanmai-commits/cloudflow-guard),
+use standard CPython 3.12–3.15 with SQLite 3.37+ and Docker with Compose.
+Run in a POSIX shell from the checkout root. Select an installed Python
+minor, for example `python3.12`. Keep the checkout for its example assets.
+For a hash-locked development install use [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```sh
-source .venv/bin/activate
-python -m pip install --require-hashes -r requirements-dev.lock
-python -m pip install --no-deps --no-build-isolation -e .
+python3.12 -m venv .venv
+. .venv/bin/activate
+python -m pip install .
 python -m pip check
 cloudflow version
-cloudflow --help
 cloudflow validate scenarios/duplicate-order.yaml
 ```
 
-Validation accepts one UTF-8 mapping up to 16 KiB. Errors exit 2 without
-network access. See the [schema](docs/PRODUCT_SPEC.md) and
-[example](scenarios/duplicate-order.yaml). The YAML cannot select an executable.
+Validation works offline. Expect `CloudFlow Guard 0.1.0` and
+`Valid scenario: duplicate-order (v1)`.
 
 ## Run local infrastructure
 
-Use Docker Desktop on Apple Silicon or a compatible Docker engine with Compose.
-Check for another listener first. If port 4566 is occupied, inspect its owner.
-Leave unrelated services alone. Reuse an existing healthy project instance.
+Start Docker. Reserve port 4566 for this project and reuse a healthy project
+instance. If another listener owns it, leave that service alone.
 
 ```sh
-lsof -nP -iTCP:4566 -sTCP:LISTEN
-docker compose config
-docker compose up -d --wait --wait-timeout 45
+docker compose config -q
+docker compose up -d --wait --wait-timeout 60
 docker compose ps
 cloudflow doctor
 ```
 
-[Compose](compose.yaml) pins floci/floci 2.7.0 by multi-platform digest,
-publishes only 127.0.0.1:4566 and stores disposable data in memory. It uses
-the image health check without host directories, privileged mode or Docker
-socket access. Keep this instance dedicated to CloudFlow Guard.
+[Compose](compose.yaml) pins Floci 2.7.0 by digest on 127.0.0.1:4566 with
+disposable in-memory data and no Docker socket mount. Doctor checks Docker
+tools, a local engine socket, Floci health and a signed read-only ListQueues.
+If it exits 2, check the failed line, local Docker access and Compose state.
+Never supply AWS credentials or loosen URL checks to fix connectivity.
 
-Doctor checks the active Python, Docker CLI, Compose, local engine socket,
-fixed endpoint, [Floci health](https://floci.io/floci/configuration/endpoints/)
-and a signed, read-only ListQueues call. It never creates or deletes queues.
-Exit 0 means these checks passed. Exit 2 means at least one failed.
+## Scenario
 
-The SDK uses explicit dummy credentials and region, isolated configuration,
-no proxies and a final HTTP destination check. No AWS login is needed.
-The [adapter](src/cloudflow_guard/adapters/sqs.py) verifies queue names,
-account and ownership tags before cleanup. See [safety limits](docs/ARCHITECTURE.md).
-These checks cannot sandbox other code or authenticate a local listener.
+[duplicate-order.yaml](scenarios/duplicate-order.yaml) asks for one payment
+from three copies. [Strict validation](docs/PRODUCT_SPEC.md) accepts one UTF-8
+mapping up to 16 KiB. The worker is selected separately on the command line.
+
+```yaml
+version: 1
+name: duplicate-order
+service: sqs
+payload:
+  order_id: order-001
+  amount_cents: 10000
+copies: 3
+expect:
+  payment_count: 1
+  total_cents: 10000
+timeout_seconds: 15
+```
 
 ## Compare the example workers
 
-From the checkout root with the environment active and doctor passing,
-run each command separately. The first deliberately exits 1. Select only
-trusted Python workers. They run with your permissions and are **not sandboxed**.
+Run the commands individually in an interactive shell. The first deliberately
+exits 1. Both examples are trusted Python programs with your permissions.
 
 ```sh
 cloudflow run scenarios/duplicate-order.yaml --worker examples/buggy.py --report-dir reports/buggy
-echo $?
+echo "$?"
 cloudflow run scenarios/duplicate-order.yaml --worker examples/safe.py --report-dir reports/safe
-echo $?
+echo "$?"
 ```
 
-| Verified control | Sent | Consumed | Payment rows | Total cents | Verdict | Exit |
+| Verified worker | Sent | Consumed | Payment rows | Total cents | Verdict | Exit |
 | --- | ---: | ---: | ---: | ---: | --- | ---: |
 | [Buggy](examples/buggy.py) | 3 | 3 | 3 | 30000 | FAIL | 1 |
 | [Safe](examples/safe.py) | 3 | 3 | 1 | 10000 | PASS | 0 |
 
 The [shared consumer](examples/order_worker.py) commits each transaction
-before acknowledging the input. Only the safe worker enforces a unique order
-ID. The engine checks the exact acknowledged IDs and independently reads the
-ledger. See the [adapter contract](docs/ARCHITECTURE.md#trusted-python-adapter-contract).
+before acknowledgement. Only the safe worker enforces uniqueness on order ID.
+The engine compares acknowledged IDs with every injected ID, then opens
+the closed ledger read-only. See the [adapter contract](docs/ARCHITECTURE.md#trusted-python-adapter-contract).
 
 ## Exit codes and reports
 
-- **0** — All assertions, cleanup and required reports succeeded.
-- **1** — At least one business assertion failed after valid execution,
-  successful cleanup and reporting.
-- **2** — Invalid input, interruption or an operational error. This takes
-  precedence over mismatches. Inspect the terminal diagnostic first.
+| Exit | Meaning |
+| --- | --- |
+| 0 PASS | Complete execution, assertions, cleanup and both reports succeeded. |
+| 1 FAIL | Valid execution with a business mismatch. Cleanup and reporting succeeded. |
+| 2 ERROR | Invalid input, interruption or operational failure. Takes priority over mismatches. |
 
-The default output root is `reports`. Each run creates a private directory
-under the selected root. Use `<root>/<run_id>/report.json` for measurements
-and `<root>/<run_id>/junit.xml` for CI test cases. See the [schema and real
-example](docs/REPORTS.md). Use a local path without symlinks or parent
-traversal. Ignore incomplete artifacts if publication fails.
+Find measurements and sanitized errors in `<report-dir>/<run_id>/report.json`
+and assertion test cases in `<report-dir>/<run_id>/junit.xml`. The default
+root is `reports`. The CLI prints the unique directory. Invalid input may
+produce no files. Discard partial publications. See [schema and real
+example](docs/REPORTS.md).
 
-### CI shell example
+## CI integration
 
-After installing from the lock in a dedicated job with Docker, run the safe
-control and keep its exit code. Configure the CI test collector to read
-`reports/ci/*/junit.xml` even on failure. Use a clean workspace per job.
+After installation in a fresh, dedicated CI job with Docker, gate on the
+safe worker's exit and collect `reports/ci/*/junit.xml` even on failure.
 
 ```sh
 set -eu
 trap 'docker compose down' EXIT
-docker compose up -d --wait --wait-timeout 45
+docker compose up -d --wait --wait-timeout 60
 cloudflow doctor
 cloudflow run scenarios/duplicate-order.yaml --worker examples/safe.py --report-dir reports/ci
 ```
 
-### Current limits
+The [workflow](.github/workflows/ci.yml) also checks the intentionally
+failing control, a controlled outage, coverage and package installation.
+[Hosted results](https://github.com/thanmai-commits/cloudflow-guard/actions)
+remain pending for this candidate.
 
-Use a dedicated loopback Floci instance, a POSIX main thread, default child
-reaping, SQLite 3.37+ and a filesystem supporting hard links. macOS ARM64
-was tested. Linux execution is pending. Detached descendants and arbitrary
-code containment are outside the trusted worker contract. Forced termination
-can leave queues, temporary files or incomplete reports.
+## Supported environments
+
+The full unit suite ran on macOS ARM64 with CPython 3.12–3.15. The local
+Linux AMD64 check used Docker emulation with 3.15.3. Native hosted Linux
+verification is pending. See the [matrix](docs/TECHNOLOGY_STACK.md) for
+limits. Use a POSIX main thread with default child reaping, no existing
+interval timer, SQLite 3.37+ and a local filesystem supporting hard links.
+
+## Security and limitations
+
+- **Workers are trusted code and are not sandboxed.** Review adapters and
+  dependencies. Detached descendants, competing child reapers and forced
+  termination can leave processes or state behind.
+- Use a dedicated local listener. The SDK uses dummy keys, isolated settings
+  and fixed loopback routing. Never sweep queues. Inspect uncertain creation
+  or deletion individually. Use trusted paths without symlinks or traversal.
+- Keep data synthetic and scenario names non-sensitive. A receipt depends
+  on honest instrumentation. This models logical duplicates. It cannot
+  reproduce AWS internal redelivery timing, certify AWS parity or prove a
+  production payment system is safe. See [security guidance](SECURITY.md).
 
 ## Test and shut down
 
-```sh
-python -m pytest -q tests/unit
-python -m pytest -qs tests/integration
-```
-
-Unit tests are the default and require no Docker or network. Integration tests
-require the real emulator and fail when unavailable. They create temporary
-queues, including a second queue to verify cleanup isolation. Leave the service
-up between runs. When finished, `docker compose down` removes the project
-container and its disposable state.
-
-The outage check runs separately because it requires the opposite service
-state. Only when the dedicated instance is idle and healthy, run this
-subshell to pause and automatically resume it without discarding data.
-
-```sh
-(
-  set -e
-  docker compose pause floci
-  trap 'docker compose unpause floci' EXIT
-  python -m pytest -q tests/outage/check_unavailable.py
-)
-cloudflow doctor
-```
-
-### Troubleshooting
-
-- If the engine check fails, start Docker Desktop and verify local socket
-  permissions. Remote Docker contexts are outside the supported setup.
-- For health failures check `docker compose ps` and `docker compose logs floci`.
-  A healthy container alone does not prove that SQS requests work.
-- If ListQueues fails, verify the pinned image and the exact FLOCI_BASE_URL.
-  A different account, hostname or FIFO queue can cause validation failure.
-  Do not loosen URL checks or supply AWS credentials.
-- If ownership cannot be verified, investigate the specific run name.
-  Never delete by prefix. A hard crash can leave temporary queues behind.
+Leave the dedicated service up between runs. When finished, use
+`docker compose down` to remove its container and disposable state.
+See [test and outage instructions](CONTRIBUTING.md#verification) before
+pausing the service.
 
 ## Contributing
 
-The cloudflow script points to the Typer app in src/cloudflow_guard/cli.py.
-Keep diagnostic I/O in doctor.py and Docker-free tests in tests/unit.
-Editable installs pick up Python edits. Reinstall after changing entry points.
-To update pins, review pyproject.toml and rerun the command at the top of
-requirements-dev.lock using uv 0.13.16. Review hashes and licenses before merging.
+Start with [contribution instructions](CONTRIBUTING.md), the
+[code of conduct](CODE_OF_CONDUCT.md) and [roadmap](ROADMAP.md).
+Feedback from three independent teams is [pending](docs/EVALUATION.md).
 
-```sh
-ruff check .
-ruff format --check .
-python -m pytest tests/unit --cov=cloudflow_guard
-python -m build --no-isolation
-python -m twine check --strict dist/*
-```
+## License
 
-Include the problem, changes and verification results with contributions.
-See the [spec](docs/PRODUCT_SPEC.md), [architecture](docs/ARCHITECTURE.md)
-and [plan](docs/IMPLEMENTATION_PLAN.md). Licensed under [Apache-2.0](LICENSE).
+[Apache-2.0](LICENSE)

@@ -73,6 +73,13 @@ def owned_queue(
                 result = client.delete_queue(QueueUrl=url)
                 if result["ResponseMetadata"]["HTTPStatusCode"] != 200:
                     raise OwnershipError("Unconfirmed queue deletion")
+                # Never retry deletion. A replacement could belong to another run.
+                try:
+                    _lookup(client, name)
+                except client.exceptions.QueueDoesNotExist:
+                    pass
+                else:
+                    raise OwnershipError("Queue still present after deletion")
             progress.cleanup = "succeeded"
 
 
