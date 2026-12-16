@@ -1,9 +1,9 @@
 # Milestones and review gates
 
-Phases 0 through 4 are complete locally. Phase 5 awaits explicit approval.
+Phases 0 through 5 are complete locally. Phase 6 awaits explicit approval.
 See [current status](PROJECT_STATUS.md) and [verification history](BUILD_LOG.md).
 The first sections retain the acceptance checks for reproducibility. Reuse
-working environments. Commands for Phases 5–7 describe future work only.
+working environments. Commands for Phases 6–7 describe future work only.
 
 ## 0 — Decide feasibility
 
@@ -78,11 +78,11 @@ and independent SQLite observations. Require 3/30000 and 1/10000 respectively.
 python -m pytest tests/unit/test_worker.py tests/unit/test_sqlite.py tests/integration/test_workers.py
 ```
 
-## 5 — End-to-end verdicts
+## 5 — End-to-end verdicts (verified locally)
 
-Requires both workers. Connect run, terminal and file reporters. Test JSON
-and XML parsing, separate report paths, interruption, cleanup failures and
-exit precedence. Run each command independently. Expect exit 1 then 0.
+The public CLI runs both controls. Tests parse [JSON and JUnit](REPORTS.md),
+check output isolation and cover interruption, worker descendants, cleanup
+failures and error precedence. Run each command independently. Expect exit 1 then 0.
 Require exit 2 on infrastructure failure and preserved diagnostic evidence.
 
 ```sh

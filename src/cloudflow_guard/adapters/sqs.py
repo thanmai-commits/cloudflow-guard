@@ -1,6 +1,7 @@
 """Discovery, injection and scoped ownership of disposable standard queues."""
 
 from contextlib import contextmanager
+from dataclasses import dataclass
 from hashlib import md5
 from time import monotonic
 from uuid import uuid4
@@ -29,9 +30,18 @@ def _check_owner(client, url, token):
         raise OwnershipError(f"Ownership unconfirmed for {url}, refusing deletion")
 
 
+@dataclass
+class QueueProgress:
+    sent: int | None = None
+    cleanup: str = "not_required"
+
+
 @contextmanager
-def owned_queue(client, *, deadline: float | None = None):
+def owned_queue(
+    client, *, deadline: float | None = None, progress: QueueProgress | None = None
+):
     """Yield only after proof of ownership. Never accept a deletion target."""
+    progress = progress or QueueProgress()
     name = f"cloudflow-{uuid4().hex}"
     token = uuid4().hex
     url = None
@@ -44,6 +54,7 @@ def owned_queue(client, *, deadline: float | None = None):
             else:
                 raise OwnershipError(f"Queue already exists: {name}")
             try:
+                progress.cleanup = "unknown"
                 result = client.create_queue(
                     QueueName=name, tags={"cloudflow-run": token}
                 )
@@ -56,9 +67,13 @@ def owned_queue(client, *, deadline: float | None = None):
         yield url
     finally:
         if url is not None:
+            progress.cleanup = "failed"
             with network_budget(monotonic() + 5):
                 _check_owner(client, url, token)
-                client.delete_queue(QueueUrl=url)
+                result = client.delete_queue(QueueUrl=url)
+                if result["ResponseMetadata"]["HTTPStatusCode"] != 200:
+                    raise OwnershipError("Unconfirmed queue deletion")
+            progress.cleanup = "succeeded"
 
 
 class InjectionError(RuntimeError):
@@ -66,7 +81,13 @@ class InjectionError(RuntimeError):
 
 
 def send_copies(
-    client, url: str, body: str, copies: int, deadline: float
+    client,
+    url: str,
+    body: str,
+    copies: int,
+    deadline: float,
+    *,
+    progress: QueueProgress | None = None,
 ) -> tuple[str, ...]:
     """Send once per copy. A partial or ambiguous result invalidates the run."""
     validate_queue_url(url)
@@ -86,4 +107,6 @@ def send_copies(
             ):
                 raise InjectionError(f"Unconfirmed SQS send for copy {len(ids) + 1}")
             ids.append(message_id)
+            if progress is not None:
+                progress.sent = len(ids)
     return tuple(ids)

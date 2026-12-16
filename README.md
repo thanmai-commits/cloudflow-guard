@@ -5,9 +5,8 @@ duplicate side effects. The local example sends separate SQS messages with
 identical order data, then counts simulated payments in SQLite. This models
 logical duplicates, not AWS replica failures or internal redelivery timing.
 
-**Development build 0.1.0.dev1** includes CLI commands for version, doctor
-and offline validation. Execute workers through the Python API below.
-The run command and report files are planned for Phase 5.
+**Development build 0.1.0.dev1** provides `version`, `doctor`, `validate`
+and `run`. Each completed run produces a terminal verdict, JSON and JUnit XML.
 See the [project handover](docs/PROJECT_STATUS.md) for verification evidence.
 
 ## Install from a checkout
@@ -62,35 +61,62 @@ These checks cannot sandbox other code or authenticate a local listener.
 
 ## Compare the example workers
 
-From the checkout root with the environment active and doctor passing, run
-the following in the main thread on macOS or Linux. Only select trusted
-workers. They run with your user permissions and are **not sandboxed**.
+From the checkout root with the environment active and doctor passing,
+run each command separately. The first deliberately exits 1. Select only
+trusted Python workers. They run with your permissions and are **not sandboxed**.
 
 ```sh
-python - <<'PYTHON'
-from pathlib import Path
-from cloudflow_guard.config import load_scenario
-from cloudflow_guard.engine import execute
-
-scenario = load_scenario(Path("scenarios/duplicate-order.yaml"))
-for script in ("examples/buggy.py", "examples/safe.py"):
-    result = execute(scenario, worker=Path(script))
-    print(script, result.consumed, result.observation, result.passed)
-PYTHON
+cloudflow run scenarios/duplicate-order.yaml --worker examples/buggy.py --report-dir reports/buggy
+echo $?
+cloudflow run scenarios/duplicate-order.yaml --worker examples/safe.py --report-dir reports/safe
+echo $?
 ```
 
-| Worker | Distinct inputs | Payment rows | Total cents | Passed |
-| --- | ---: | ---: | ---: | --- |
-| [Buggy](examples/buggy.py) | 3 | 3 | 30000 | False |
-| [Safe](examples/safe.py) | 3 | 1 | 10000 | True |
+| Verified control | Sent | Consumed | Payment rows | Total cents | Verdict | Exit |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| [Buggy](examples/buggy.py) | 3 | 3 | 3 | 30000 | FAIL | 1 |
+| [Safe](examples/safe.py) | 3 | 3 | 1 | 10000 | PASS | 0 |
 
-The [shared consumer](examples/order_worker.py) commits before acknowledging
-each message. Only the safe implementation enforces a unique order ID.
-The engine verifies the exact acknowledged IDs and reads the database
-independently. A mismatch returns a result with failures. Operational errors,
-incomplete receipts and cleanup failures raise exceptions. Temporary state
-and owned queues are removed on normal exit and cleanup is attempted on errors.
-See the [adapter contract](docs/ARCHITECTURE.md#trusted-python-adapter-contract).
+The [shared consumer](examples/order_worker.py) commits each transaction
+before acknowledging the input. Only the safe worker enforces a unique order
+ID. The engine checks the exact acknowledged IDs and independently reads the
+ledger. See the [adapter contract](docs/ARCHITECTURE.md#trusted-python-adapter-contract).
+
+## Exit codes and reports
+
+- **0** — All assertions, cleanup and required reports succeeded.
+- **1** — At least one business assertion failed after valid execution,
+  successful cleanup and reporting.
+- **2** — Invalid input, interruption or an operational error. This takes
+  precedence over mismatches. Inspect the terminal diagnostic first.
+
+The default output root is `reports`. Each run creates a private directory
+under the selected root. Use `<root>/<run_id>/report.json` for measurements
+and `<root>/<run_id>/junit.xml` for CI test cases. See the [schema and real
+example](docs/REPORTS.md). Use a local path without symlinks or parent
+traversal. Ignore incomplete artifacts if publication fails.
+
+### CI shell example
+
+After installing from the lock in a dedicated job with Docker, run the safe
+control and keep its exit code. Configure the CI test collector to read
+`reports/ci/*/junit.xml` even on failure. Use a clean workspace per job.
+
+```sh
+set -eu
+trap 'docker compose down' EXIT
+docker compose up -d --wait --wait-timeout 45
+cloudflow doctor
+cloudflow run scenarios/duplicate-order.yaml --worker examples/safe.py --report-dir reports/ci
+```
+
+### Current limits
+
+Use a dedicated loopback Floci instance, a POSIX main thread, default child
+reaping, SQLite 3.37+ and a filesystem supporting hard links. macOS ARM64
+was tested. Linux execution is pending. Detached descendants and arbitrary
+code containment are outside the trusted worker contract. Forced termination
+can leave queues, temporary files or incomplete reports.
 
 ## Test and shut down
 

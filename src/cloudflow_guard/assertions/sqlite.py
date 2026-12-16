@@ -21,6 +21,8 @@ class Observation:
     payment_count: int
     total_cents: int | None
     failures: tuple[str, ...]
+    order_matches: bool | None = None
+    amount_matches: bool | None = None
 
 
 def _read_rows(path: Path, deadline: float) -> list[tuple[str, int]]:
@@ -73,12 +75,14 @@ def observe(directory: Path, scenario: Scenario, deadline: float) -> Observation
         return Observation(11, None, ("At least 11 payments exceed the count limit",))
     total = sum(amount for _, amount in rows)
     failures = []
-    if any(order != scenario.payload.order_id for order, _ in rows):
+    order_matches = all(order == scenario.payload.order_id for order, _ in rows)
+    amount_matches = all(amount == scenario.payload.amount_cents for _, amount in rows)
+    if not order_matches:
         failures.append("Unexpected order ID")
-    if any(amount != scenario.payload.amount_cents for _, amount in rows):
+    if not amount_matches:
         failures.append("Unexpected payment amount")
     if len(rows) != scenario.expect.payment_count:
         failures.append("Payment count differs from expectation")
     if total != scenario.expect.total_cents:
         failures.append("Total cents differ from expectation")
-    return Observation(len(rows), total, tuple(failures))
+    return Observation(len(rows), total, tuple(failures), order_matches, amount_matches)

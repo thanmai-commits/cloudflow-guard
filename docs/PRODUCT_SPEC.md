@@ -1,7 +1,7 @@
 # CloudFlow Guard v0.1.0 proposal
 
 The approved scope is a narrow local experiment. Infrastructure is complete
-through Phase 4, including both example workers. The scenario below is the validated fixture. See [current
+through Phase 5, including both example workers and CLI reports. The scenario below is the validated fixture. See [current
 status](PROJECT_STATUS.md). Demand for a separate CLI remains unproven.
 
 ## Problem and audience
@@ -57,14 +57,14 @@ Send separate messages with identical business data. This simulates logical
 duplicates. It cannot reproduce AWS replica failures, timing or internal
 redelivery. All payments are simulated.
 
-| Worker | Expected observed records | Total cents | Planned CLI exit |
+| Worker | Expected observed records | Total cents | CLI exit |
 | --- | ---: | ---: | ---: |
 | Buggy | 3 | 30000 | 1 |
 | Safe | 1 | 10000 | 0 |
 
-Both examples consume all inputs and use identical assertions. Phase 5 will
-connect these observations to CLI exit codes and terminal, JSON and JUnit results. An incomplete run or cleanup error exits
-2. See [execution design](ARCHITECTURE.md) and [acceptance plan](IMPLEMENTATION_PLAN.md).
+Both examples consume all inputs and use identical assertions. The CLI
+connects these observations to exit codes and [reports](REPORTS.md).
+An incomplete run, cleanup or reporting error exits 2. See [execution design](ARCHITECTURE.md) and [acceptance plan](IMPLEMENTATION_PLAN.md).
 
 Exclude real AWS, other services, production fault injection, dashboards,
 infrastructure provisioning, AI and generic plugins. A passing example proves

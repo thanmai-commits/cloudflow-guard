@@ -187,3 +187,72 @@ def test_failed_ack_produces_no_completion():
         pytest.raises(RuntimeError, match="acknowledgement"),
     ):
         process(client, URL, db, 2, unique_orders=False)
+
+
+def test_exited_leader_cannot_leave_active_descendant(tmp_path):
+    """The child closes the capture pipe and ignores TERM. It self-exits on regression."""
+    script = tmp_path / "leader.py"
+    script.write_text("""import subprocess, sys, time
+from pathlib import Path
+child = '''
+import signal, time
+from pathlib import Path
+signal.signal(signal.SIGTERM, signal.SIG_IGN)
+Path("ready").touch()
+time.sleep(0.5)
+Path("survived").touch()
+'''
+subprocess.Popen([sys.executable, "-c", child],
+                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+while not Path("ready").exists():
+    time.sleep(0.01)
+""")
+    run_worker(script, URL, tmp_path, 2, monotonic() + 3)
+    import time
+
+    time.sleep(0.6)
+    assert (tmp_path / "ready").exists()
+    assert not (tmp_path / "survived").exists()
+
+
+def test_interrupted_spawn_keeps_handle_until_cleanup(tmp_path):
+    import signal
+    import subprocess
+
+    original = subprocess.Popen
+    children = []
+
+    def interrupt(*args, **kwargs):
+        children.append(original(*args, **kwargs))
+        signal.raise_signal(signal.SIGINT)
+        return children[-1]
+
+    script = tmp_path / "wait.py"
+    script.write_text("import time; time.sleep(10)")
+    with (
+        patch("cloudflow_guard.worker.subprocess.Popen", side_effect=interrupt),
+        pytest.raises(KeyboardInterrupt),
+    ):
+        run_worker(script, URL, tmp_path, 2, monotonic() + 2)
+    assert children[0].returncode is not None
+
+
+def test_no_group_signal_after_reap():
+    from cloudflow_guard.worker import _stop
+
+    with patch("os.killpg") as send:
+        _stop(Mock(returncode=0))
+    send.assert_not_called()
+
+
+@pytest.mark.skipif(not hasattr(os, "waitid"), reason="waitid ownership check")
+def test_external_reap_does_not_signal_stale_group():
+    from cloudflow_guard.worker import _stop
+
+    with (
+        patch("os.waitid", side_effect=ChildProcessError),
+        patch("os.killpg") as send,
+        pytest.raises(ChildProcessError),
+    ):
+        _stop(Mock(pid=123, returncode=None))
+    send.assert_not_called()

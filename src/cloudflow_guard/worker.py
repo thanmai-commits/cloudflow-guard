@@ -2,12 +2,14 @@
 
 import json
 import os
+import select
 import selectors
 import signal
 import subprocess
 import sys
-from contextlib import suppress
+from contextlib import closing, contextmanager
 from pathlib import Path
+from time import sleep
 
 from .deadline import remaining
 from .safety import ENDPOINT, validate_queue_url
@@ -30,30 +32,101 @@ def resolve_worker(path: Path) -> Path:
     return path.resolve(strict=True)
 
 
+class WorkerTimeout(WorkerError):
+    pass
+
+
+class WorkerCleanupError(WorkerError):
+    pass
+
+
+def _exited(pid: int) -> bool:
+    """Observe without reaping. Keep the group leader PID reserved until _stop."""
+    if hasattr(os, "waitid"):
+        return bool(os.waitid(os.P_PID, pid, os.WEXITED | os.WNOHANG | os.WNOWAIT))
+    # macOS CPython 3.12 lacks waitid. EVFILT_PROC also leaves status waitable.
+    event = select.kevent(
+        pid,
+        filter=select.KQ_FILTER_PROC,
+        flags=select.KQ_EV_ADD,
+        fflags=select.KQ_NOTE_EXIT,
+    )
+    with closing(select.kqueue()) as queue:
+        try:
+            return bool(queue.control([event], 1, 0))
+        except ProcessLookupError:
+            return True
+
+
+def _signal_group(pid: int, sig: signal.Signals) -> None:
+    try:
+        os.killpg(pid, sig)
+    except ProcessLookupError:
+        pass
+    except PermissionError:
+        # Darwin reports EPERM for a group containing only an unreaped
+        # leader. Our contract excludes descendants changing credentials.
+        if sys.platform != "darwin" or not _exited(pid):
+            raise
+
+
 def _stop(process: subprocess.Popen) -> None:
-    # Signal the whole group, even when the leader exits before its children.
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGTERM)
-    with suppress(subprocess.TimeoutExpired):
-        process.wait(timeout=0.25)
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGKILL)
-    process.wait(timeout=1)
+    # No poll/wait until both group signals are finished. Never signal after reap.
+    if process.returncode is not None:
+        return
+    # A foreign waiter violates the foreground contract. Where waitid is
+    # available, refuse a stale PID if that waiter has already taken status.
+    if hasattr(os, "waitid"):
+        _exited(process.pid)
+    try:
+        _signal_group(process.pid, signal.SIGTERM)
+        if not _exited(process.pid):
+            sleep(0.25)
+    finally:
+        try:
+            _signal_group(process.pid, signal.SIGKILL)
+        finally:
+            process.wait(timeout=1)
 
 
 def _collect(process: subprocess.Popen, deadline: float) -> bytes:
-    """Drain both streams through one pipe, retaining only the last 4 KiB."""
+    """Drain output without waiting for descendants holding a pipe open."""
     tail = bytearray()
     with selectors.DefaultSelector() as selector:
         selector.register(process.stdout, selectors.EVENT_READ)
-        while selector.select(remaining(deadline)):
-            chunk = os.read(process.stdout.fileno(), 16384)
-            if not chunk:
+        while True:
+            timeout = min(0.05, remaining(deadline))
+            if selector.select(timeout):
+                chunk = os.read(process.stdout.fileno(), 16384)
+                if not chunk:
+                    break
+                tail.extend(chunk)
+                del tail[:-OUTPUT_LIMIT]
+                if len(chunk) == 16384:
+                    continue
+            if _exited(process.pid):
                 break
-            tail.extend(chunk)
-            del tail[:-OUTPUT_LIMIT]
-        process.wait(timeout=remaining(deadline))
+        while not _exited(process.pid):
+            sleep(min(0.01, remaining(deadline)))
     return bytes(tail)
+
+
+@contextmanager
+def _defer_interrupt():
+    """Do not lose the child handle during spawn or interrupt the bounded reap."""
+    interrupted = False
+
+    def remember(signum, frame):
+        nonlocal interrupted
+        interrupted = True
+
+    previous = signal.signal(signal.SIGINT, remember)
+    try:
+        yield
+    finally:
+        signal.signal(signal.SIGINT, previous)
+    if interrupted:
+        raise KeyboardInterrupt
 
 
 def run_worker(
@@ -71,29 +144,39 @@ def run_worker(
         "--expected-inputs",
         str(expected_inputs),
     ]
+    if signal.getsignal(signal.SIGCHLD) != signal.SIG_DFL:
+        raise WorkerError("Worker execution requires default child reaping")
     remaining(deadline)
-    process = subprocess.Popen(
-        args,
-        shell=False,
-        start_new_session=True,
-        cwd=state_dir,
-        env={
-            "PATH": os.defpath,
-            "PYTHONNOUSERSITE": "1",
-            "PYTHONDONTWRITEBYTECODE": "1",
-        },
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-    )
+    process = None
     try:
+        with _defer_interrupt():
+            process = subprocess.Popen(
+                args,
+                shell=False,
+                start_new_session=True,
+                cwd=state_dir,
+                env={
+                    "PATH": os.defpath,
+                    "PYTHONNOUSERSITE": "1",
+                    "PYTHONDONTWRITEBYTECODE": "1",
+                },
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            )
         tail = _collect(process, deadline)
     except (TimeoutError, subprocess.TimeoutExpired) as exc:
-        raise WorkerError("Worker deadline exceeded") from exc
+        raise WorkerTimeout("Worker deadline exceeded") from exc
     finally:
-        process.stdout.close()
-        if process.returncode is None:
-            _stop(process)
+        if process is not None:
+            with _defer_interrupt():
+                try:
+                    process.stdout.close()
+                finally:
+                    try:
+                        _stop(process)
+                    except (OSError, subprocess.TimeoutExpired) as exc:
+                        raise WorkerCleanupError("Worker group cleanup failed") from exc
     if process.returncode:
         raise WorkerError(
             f"Worker exited {process.returncode}: {tail.decode('utf-8', 'replace')!r}"

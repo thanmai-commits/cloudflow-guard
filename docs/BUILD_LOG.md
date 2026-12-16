@@ -392,3 +392,85 @@ python -m pytest -q tests/unit --tb=short
 
 All four wheel checks passed 144 tests each. No other packages changed.
 Linux execution remains unverified. Phase 5 awaits approval.
+
+## 2026-12-16 — Phase 5 CLI, reporting and worker cleanup
+
+Started on clean main at 08e8825 matching the cached upstream. Reused
+CPython 3.15.3, dependencies, lock and running Floci 2.7.0. The sandbox
+blocked the Docker socket. Authorized access confirmed healthy local SQS.
+Only Phase 5 was authorized.
+
+The new descendant regression failed on the previous worker implementation.
+A TERM-ignoring child with closed capture streams wrote its delayed marker
+after the parent exited. Observing the leader without reaping preserves the
+group ID until termination. Darwin returned EPERM for a zombie-only group,
+confirmed independently outside the sandbox. Handled that condition only on
+Darwin after confirming exit. Python 3.12 on this Mac lacked waitid and its
+kqueue needed explicit closing. Both paths now pass the regression. Spawn
+and reap defer Ctrl+C. No signal follows reaping. Trusted same-group workers
+only, with no competing child reaper.
+
+The engine records confirmed progress through cleanup. The CLI renders one
+sanitized snapshot after teardown. Per-run descriptor-relative writes stage
+both artifacts, publish each without replacement and attempt rollback on
+partial failure. Standard library and existing dependencies only. Ruff
+initially flagged option defaults and exception boundaries. Used annotated
+Typer options and explicit redaction at the CLI boundary.
+
+### Verification commands
+
+```sh
+source .venv/bin/activate
+docker compose ps
+cloudflow doctor
+cloudflow version
+cloudflow validate scenarios/duplicate-order.yaml
+cloudflow run --help
+python -m pytest -q tests/unit/test_worker.py -k exited_leader --tb=short
+ruff check .
+ruff format --check .
+python -m pip check
+python -m pytest -q tests/unit --cov=cloudflow_guard --cov-report=term-missing --tb=short
+python -m pytest -qs tests/integration --tb=short
+cloudflow run scenarios/duplicate-order.yaml --worker examples/buggy.py --report-dir reports/buggy
+cloudflow run scenarios/duplicate-order.yaml --worker examples/safe.py --report-dir reports/safe
+python -m build --no-isolation
+python -m twine check --strict dist/*
+PYTHONPATH=src .tools/audit/py12/bin/python -m pytest -q tests/unit/test_worker.py tests/unit/test_reports.py --tb=short
+git diff --check
+```
+
+The separately executed outage sequence used an EXIT trap to resume service.
+
+```sh
+set -e
+docker compose pause floci
+trap 'docker compose unpause floci' EXIT
+.venv/bin/python -m pytest -q tests/outage/check_unavailable.py --tb=short
+docker compose unpause floci
+trap - EXIT
+.venv/bin/cloudflow doctor
+```
+
+167 unit tests passed in 4.16s, 703 of 728 statements covered (97% rounded).
+Nine live tests passed in 1.95s. Two outage tests passed in 6.30s, including
+CLI exit 2, with successful doctor after unpause. On Python 3.12 the targeted
+checks passed 39 cases and skipped only the waitid-specific test. No Linux
+run or fresh compatibility setup. Ruff, formatting, pip check, build, strict
+Twine and whitespace checks passed. Pip disabled its unwritable cache.
+
+### Final direct CLI results
+
+| Control | Run ID | Sent / consumed | Rows / cents | Exit | JUnit |
+| --- | --- | --- | --- | --- | --- |
+| buggy | 9affb575e8144c43b2c906d647ab15ae | 3 / 3 | 3 / 30000 | 1 | 4 cases, 2 failures |
+| safe | 0c70c56723c3443eaf225d8df9d2d1f0 | 3 / 3 | 1 / 10000 | 0 | 4 cases, 0 failures |
+
+Parsed both report pairs under reports/<control>/<run_id>/ and matched IDs,
+measurements, status, cleanup, durations and case counts. The live CLI tests
+preserved an independent queue. Final ListQueues found zero remaining queues.
+Floci stayed healthy. Generated reports are ignored. The [schema](REPORTS.md)
+contains the actual buggy JSON. Controlled failures covered interrupted
+execution, lost receipts, failed deletion, failed second publication, invalid
+state, output isolation and secret redaction. Phase 6 and release work remain
+pending approval.

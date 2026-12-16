@@ -1,7 +1,7 @@
 # CloudFlow Guard architecture
 
-Phases 2–4 implement the local [SQS boundary](#implemented-phase-2-flow),
-scenario loader and Python execution API. CLI reporting is still planned.
+Phases 2–5 implement the local [SQS boundary](#implemented-phase-2-flow),
+scenario loader, Python execution API and [CLI reporting](REPORTS.md).
 
 ## Execution pipeline
 
@@ -24,7 +24,9 @@ flowchart LR
   I -->|Errors| C
   W -->|Errors| C
   A -->|Errors| C
-  C --> R[Return result or propagate error]
+  C --> R[Snapshot confirmed progress and cleanup]
+  R --> J[Publish JSON and JUnit]
+  J --> T[Terminal verdict and exit code]
 ```
 
 ## Execution sequence
@@ -52,8 +54,22 @@ flowchart LR
 
 Blocking SDK groups use POSIX SIGALRM and ITIMER_REAL on the main thread.
 An active interval timer is refused. File and OS operations still depend
-on the host. See the [plan](IMPLEMENTATION_PLAN.md) for future CLI verdicts,
-report destinations and JSON/JUnit output.
+on the host.
+
+## CLI reporting boundary
+
+The run command validates YAML and reserves a new report directory before
+acquiring SQS resources. The CLI calls the existing engine once with a
+fresh Progress object. Confirmed sends, verified receipt count and SQLite
+observations survive later errors. ExitStack unwinds queue, client and
+temporary directory in reverse order. Failed cleanup forces an error even when
+all business checks passed. Python callers may still use `execute` directly
+without writing files.
+
+After cleanup the CLI takes one snapshot. JSON, JUnit and Rich consume the
+same assertion outcomes. A file publication error overrides the verdict.
+Only the terminal reports publication failure because neither artifact can be
+relied on at that point. See [schema and publication rules](REPORTS.md).
 
 ## Trusted Python adapter contract
 
@@ -66,9 +82,22 @@ Worker argv, each item passed separately using subprocess with shell disabled.
 The worker starts in the private directory in a new process group with no
 stdin, no shell and only a fixed PATH and two Python isolation flags. Combined
 stdout and stderr are drained continuously. Only the last 4096 bytes are
-retained for nonzero exits. Do not print secrets. Terminate then kill and reap on timeout or interruption. Require
-a single foreground worker with no detached descendants. Adapters run with
-the user's permissions and can bypass safeguards. Review their code first.
+retained in memory for a nonzero exit. The Python exception may contain this
+tail. CLI reports use fixed messages and omit exception strings. Do not print
+secrets.
+
+The runner observes exit without reaping via waitid with WNOWAIT, or a
+kqueue process event on macOS Python 3.12. The leader's reserved PID protects
+the group ID until TERM and KILL have been sent, including after normal exit.
+Darwin can return EPERM for a group with only an exited, unreaped leader.
+This case is tolerated only after confirming exit on Darwin. The runner
+defers Ctrl+C during spawn and bounded cleanup, then reaps the direct child.
+It requires default SIGCHLD handling and exclusive ownership of that child.
+
+Require one trusted foreground worker. Descendants that change credentials,
+leave the group or detach are outside the contract. A process group is no
+sandbox. Adapters have the user's permissions and can bypass safeguards.
+SIGKILL of the runner or a host crash can prevent cleanup.
 
 The completion receipt in state-dir/consumed.json is a JSON array of
 distinct SQS MessageId strings written after acknowledgement (16 KiB maximum). Require exact
