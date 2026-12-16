@@ -9,12 +9,12 @@ and [release record](https://www.python.org/downloads/release/python-3153/)
 identify 3.15.3, released December 8, as the latest stable patch at review.
 Prefer supported security patches within each minor. No exact patch is required.
 
-| Stable CPython | macOS 27.3 ARM64 wheel unit tests | Linux AMD64 local wheel tests | Hosted Ubuntu 24.04 x64 |
+| Local CPython | macOS 27.3 ARM64 wheel unit tests | Linux AMD64 local wheel tests | Hosted Ubuntu 24.04 x64 unit tests |
 | --- | --- | --- | --- |
-| 3.12.16 | 169 passed, 1 skipped | Dependency inventory only | Pending |
-| 3.13.18 | 170 passed | Dependency inventory only | Pending |
-| 3.14.11 | 170 passed | Dependency inventory only | Pending |
-| 3.15.3 | 170 passed | 170 unit and 9 integration passed under emulation | Pending |
+| 3.12.16 | 169 passed, 1 skipped | Dependency inventory only | 3.12.16, 170 passed |
+| 3.13.18 | 170 passed | Dependency inventory only | 3.13.18, 170 passed |
+| 3.14.11 | 170 passed | Dependency inventory only | 3.14.10, 170 passed |
+| 3.15.3 | 170 passed | 170 unit and 9 integration passed under emulation | 3.15.2, 170 passed |
 
 The 3.12 Mac build lacks waitid. Only the foreign-reaper waitid test
 skipped. Its kqueue fallback passed the descendant regression. Other rows
@@ -22,7 +22,8 @@ had no skips in executed suites. Mac SQLite was 3.55.0. The Mac 3.15.3
 environment also passed nine live and two controlled outage tests.
 Linux 3.15.3 used Debian Bookworm, SQLite 3.40.1 and waitid under Docker
 Desktop AMD64 emulation. Both environments passed real worker and report
-checks. Native Linux CI remains a release gate.
+checks. [Hosted run 49901399025](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49901399025)
+confirmed unit and packaging results. Hosted integration remains a release gate.
 
 3.12 remains inside [upstream security support](https://devguide.python.org/versions/)
 until October 2028. Keep requires-python >=3.12

@@ -596,3 +596,34 @@ Ruff, formatting, pip check, actionlint 1.7.12 and whitespace passed.
 Local Phase 6 ready for owner review. Proposed commit
 `Prepare CloudFlow Guard v0.1.0 beta with verified cleanup and Linux CI`.
 No commit, push, tag, publication, external study or Phase 7 work.
+
+## 2026-12-16 — Phase 6 hosted Floci pull failure
+
+Local main, cached origin/main and `git ls-remote origin refs/heads/main`
+matched at 59f70f2. Inspected `gh run view 49901399025 --log-failed`
+and the job summaries. Packaging and four Ubuntu x64 unit jobs passed
+170 tests per Python minor (3.12.16, 3.13.18, 3.14.10 and 3.15.2).
+Docker Hub returned an authentication error for the pinned Floci manifest.
+The hosted integration job stopped before doctor, controls or outage tests.
+The log does not establish which credentials, if any, were present.
+
+The workflow now reads the image from Compose and pulls it with a fresh
+Docker CLI configuration. Compose then starts with pulling disabled.
+No image change, registry secrets, global logout or skipped checks.
+
+```sh
+.tools/p6/actionlint .github/workflows/ci.yml
+docker compose config -q
+image=$(docker compose config --images floci)
+docker --config "$(mktemp -d)" pull "$image"
+docker compose up -d --pull never --wait --wait-timeout 60
+.venv/bin/cloudflow doctor
+.venv/bin/python -m pytest -q tests/integration --tb=short
+git diff --check
+```
+
+On macOS ARM64, explicitly selected the local Docker Desktop socket.
+The registry confirmed the pinned digest with cached layers. Compose
+reused the healthy container, doctor passed and all nine integration
+tests passed. Actionlint and whitespace checks passed. A new hosted
+run on the changed workflow is required before release review.

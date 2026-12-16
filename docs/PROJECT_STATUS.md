@@ -2,10 +2,11 @@
 
 **2026-12-16 · Phase 6 local checks passed · 0.1.0 candidate**
 
-At review, local main, cached origin/main and live GitHub main all resolved
-to `71bd28828cfb43db7198a9146ff97631d8373786` (Phase 5). The working tree
-was clean at entry. Phase 6 is local and unstaged. The repository is public.
-Actions is enabled. This workflow has no hosted result yet.
+On 2026-12-16 local main, origin/main and live GitHub main matched at
+`59f70f2`. [Run 49901399025](https://github.com/thanmai-commits/cloudflow-guard/actions/runs/49901399025)
+passed all four unit jobs and packaging. Docker Hub rejected the Floci pull
+before integration tests started. The isolated pull fix passed locally and
+awaits a new hosted run.
 
 ## Delivered scope
 
@@ -47,10 +48,10 @@ escape cleanup. Use trusted local storage with hard links and SQLite 3.37+.
 Discard incomplete report pairs. This experiment models logical duplicates
 and simulated payments only.
 
-1. Review the unstaged scope and authorize Git operations separately.
+1. Review the CI fix and authorize Git operations separately.
 2. Require native hosted Ubuntu AMD64 CI for the exact reviewed commit.
    Inspect all four unit rows, live controls, outage, teardown and package
-   artifacts. Local emulation leaves hosted execution unverified.
+   artifacts. Rerunning the old commit will use the old workflow.
 3. Private vulnerability reporting is disabled. Consider enabling it before
    inviting testers. [SECURITY.md](../SECURITY.md) describes the fallback.
 4. Decide separately whether to authorize Phase 7 and a GitHub prerelease.

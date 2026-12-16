@@ -155,14 +155,14 @@ cloudflow run scenarios/duplicate-order.yaml --worker examples/safe.py --report-
 
 The [workflow](.github/workflows/ci.yml) also checks the intentionally
 failing control, a controlled outage, coverage and package installation.
-[Hosted results](https://github.com/thanmai-commits/cloudflow-guard/actions)
-remain pending for this candidate.
+See [hosted runs](https://github.com/thanmai-commits/cloudflow-guard/actions)
+and the [current release gate](docs/PROJECT_STATUS.md).
 
 ## Supported environments
 
-The full unit suite ran on macOS ARM64 with CPython 3.12–3.15. The local
-Linux AMD64 check used Docker emulation with 3.15.3. Native hosted Linux
-verification is pending. See the [matrix](docs/TECHNOLOGY_STACK.md) for
+The full unit suite ran on macOS ARM64 and hosted Ubuntu AMD64 with
+CPython 3.12–3.15. Linux integration passed under Docker emulation with
+3.15.3. Hosted integration is pending. See the [matrix](docs/TECHNOLOGY_STACK.md) for
 limits. Use a POSIX main thread with default child reaping, no existing
 interval timer, SQLite 3.37+ and a local filesystem supporting hard links.
 

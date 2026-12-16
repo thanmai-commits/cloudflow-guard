@@ -79,10 +79,14 @@ jobs:
           python -m build --no-isolation --wheel
           python -m pip install --no-index --no-deps dist/*.whl
           python -m pip check
-      - name: Start dedicated loopback SQS
+      - name: Pull pinned Floci without inherited Docker Hub credentials
         run: |
           docker compose config -q
-          docker compose up -d --wait --wait-timeout 60
+          image=$(docker compose config --images floci)
+          docker --config "$(mktemp -d)" pull "$image"
+      - name: Start dedicated loopback SQS
+        run: |
+          docker compose up -d --pull never --wait --wait-timeout 60
           cloudflow doctor
       - run: python -m pytest -q tests/integration --tb=short
       - name: Require buggy exit 1, safe exit 0, both report pairs and cleanup

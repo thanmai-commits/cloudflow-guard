@@ -1,6 +1,7 @@
 # Milestones and review gates
 
-Phases 0–5 are complete. Phase 6 local verification passed. Hosted CI awaits review and push.
+Phases 0–5 are complete. Phase 6 local verification passed. Hosted integration
+awaits verification of the Floci pull fix.
 See [current status](PROJECT_STATUS.md) and [verification history](BUILD_LOG.md).
 The first sections retain the acceptance checks for reproducibility. Reuse
 working environments. Phase 7 is gated separately.
