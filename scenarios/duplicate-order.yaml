@@ -1,0 +1,11 @@
+version: 1
+name: duplicate-order
+service: sqs
+payload:
+  order_id: order-001
+  amount_cents: 10000
+copies: 3
+expect:
+  payment_count: 1
+  total_cents: 10000
+timeout_seconds: 15

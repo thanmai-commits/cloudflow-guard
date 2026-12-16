@@ -1,8 +1,11 @@
-"""Read-only discovery and scoped ownership of disposable standard queues."""
+"""Discovery, injection and scoped ownership of disposable standard queues."""
 
 from contextlib import contextmanager
+from hashlib import md5
+from time import monotonic
 from uuid import uuid4
 
+from cloudflow_guard.deadline import network_budget, remaining
 from cloudflow_guard.safety import validate_queue_url
 
 
@@ -27,26 +30,60 @@ def _check_owner(client, url, token):
 
 
 @contextmanager
-def owned_queue(client):
+def owned_queue(client, *, deadline: float | None = None):
     """Yield only after proof of ownership. Never accept a deletion target."""
     name = f"cloudflow-{uuid4().hex}"
     token = uuid4().hex
+    url = None
     try:
-        _lookup(client, name)
-    except client.exceptions.QueueDoesNotExist:
-        pass
-    else:
-        raise OwnershipError(f"Queue already exists: {name}")
-
-    try:
-        result = client.create_queue(QueueName=name, tags={"cloudflow-run": token})
-        url = validate_queue_url(result["QueueUrl"], name)
-    except Exception as error:
-        error.add_note(f"Creation uncertain. Inspect {name} manually.")
-        raise
-    try:
-        _check_owner(client, url, token)
-        yield _lookup(client, name)
+        with network_budget(deadline):
+            try:
+                _lookup(client, name)
+            except client.exceptions.QueueDoesNotExist:
+                pass
+            else:
+                raise OwnershipError(f"Queue already exists: {name}")
+            try:
+                result = client.create_queue(
+                    QueueName=name, tags={"cloudflow-run": token}
+                )
+                url = validate_queue_url(result["QueueUrl"], name)
+            except BaseException as error:
+                error.add_note(f"Creation uncertain. Inspect {name} manually.")
+                raise
+            _check_owner(client, url, token)
+            _lookup(client, name)
+        yield url
     finally:
-        _check_owner(client, url, token)
-        client.delete_queue(QueueUrl=url)
+        if url is not None:
+            with network_budget(monotonic() + 5):
+                _check_owner(client, url, token)
+                client.delete_queue(QueueUrl=url)
+
+
+class InjectionError(RuntimeError):
+    pass
+
+
+def send_copies(
+    client, url: str, body: str, copies: int, deadline: float
+) -> tuple[str, ...]:
+    """Send once per copy. A partial or ambiguous result invalidates the run."""
+    validate_queue_url(url)
+    digest = md5(body.encode(), usedforsecurity=False).hexdigest()
+    ids = []
+    with network_budget(deadline):
+        for _ in range(copies):
+            remaining(deadline)
+            response = client.send_message(QueueUrl=url, MessageBody=body)
+            message_id = response.get("MessageId")
+            if (
+                not isinstance(message_id, str)
+                or not message_id.strip()
+                or message_id in ids
+                or response.get("MD5OfMessageBody") != digest
+                or response.get("ResponseMetadata", {}).get("HTTPStatusCode") != 200
+            ):
+                raise InjectionError(f"Unconfirmed SQS send for copy {len(ids) + 1}")
+            ids.append(message_id)
+    return tuple(ids)

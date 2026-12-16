@@ -1,7 +1,7 @@
 # CloudFlow Guard v0.1.0 proposal
 
 The approved scope is a narrow local experiment. Infrastructure is complete
-through Phase 2. The scenario below is a design target. See [current
+through Phase 4, including both example workers. The scenario below is the validated fixture. See [current
 status](PROJECT_STATUS.md). Demand for a separate CLI remains unproven.
 
 ## Problem and audience
@@ -28,7 +28,7 @@ limits that benefit to teams able to expose genuine local state.
 
 ## Smallest useful experiment
 
-Proposed scenarios/duplicate-order.yaml uses this closed schema.
+[scenarios/duplicate-order.yaml](../scenarios/duplicate-order.yaml) uses this closed schema.
 
 ```yaml
 version: 1
@@ -50,20 +50,20 @@ document up to 16 KiB, reject aliases and merges. Require integer version 1,
 literal sqs, ASCII identifiers of 1–64 letters, digits, hyphens or underscores,
 integer cents 1–100000000, copies 2–10 and timeout 1–60 seconds. Expected
 count ranges from 0–10 and total from 0–1000000000 with zero count iff zero
-total. Reject booleans and numeric strings as integers. These proposed limits
+total. Reject booleans and numeric strings as integers. These limits
 keep the experiment small. No commands, endpoints, paths or SQL in YAML.
 
 Send separate messages with identical business data. This simulates logical
 duplicates. It cannot reproduce AWS replica failures, timing or internal
 redelivery. All payments are simulated.
 
-| Worker | Expected observed records | Total cents | Exit |
+| Worker | Expected observed records | Total cents | Planned CLI exit |
 | --- | ---: | ---: | ---: |
 | Buggy | 3 | 30000 | 1 |
 | Safe | 1 | 10000 | 0 |
 
-Both runs must consume all inputs, use identical assertions, emit terminal,
-JSON and JUnit results and clean up. An incomplete run or cleanup error exits
+Both examples consume all inputs and use identical assertions. Phase 5 will
+connect these observations to CLI exit codes and terminal, JSON and JUnit results. An incomplete run or cleanup error exits
 2. See [execution design](ARCHITECTURE.md) and [acceptance plan](IMPLEMENTATION_PLAN.md).
 
 Exclude real AWS, other services, production fault injection, dashboards,

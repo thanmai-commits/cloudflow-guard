@@ -1,10 +1,12 @@
 """Terminal entry point."""
 
 from importlib.metadata import version as installed_version
+from pathlib import Path
 
 import typer
 from rich.console import Console
 
+from .config import ScenarioError, load_scenario
 from .doctor import diagnostics
 
 app = typer.Typer(
@@ -29,3 +31,14 @@ def doctor() -> None:
         console.print("Local checks incomplete. Review failed checks above.")
         raise typer.Exit(2)
     console.print("Local checks passed. SQS ListQueues succeeded.")
+
+
+@app.command()
+def validate(scenario: Path) -> None:
+    """Check a local scenario without contacting Docker or SQS."""
+    try:
+        parsed = load_scenario(scenario)
+    except ScenarioError as exc:
+        typer.echo(f"Invalid scenario: {exc}", err=True)
+        raise typer.Exit(2) from exc
+    typer.echo(f"Valid scenario: {parsed.name} (v{parsed.version})")

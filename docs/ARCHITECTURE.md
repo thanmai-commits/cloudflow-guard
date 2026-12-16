@@ -1,76 +1,77 @@
 # CloudFlow Guard architecture
 
-See the [implemented Phase 2 flow](#implemented-phase-2-flow) for current
-behavior. The full scenario pipeline below is the v0.1.0 design target.
+Phases 2–4 implement the local [SQS boundary](#implemented-phase-2-flow),
+scenario loader and Python execution API. CLI reporting is still planned.
 
-## Proposed scenario pipeline
+## Execution pipeline
 
-One CLI process owns the run. A short-lived Python process runs the application.
-Floci supplies SQS. SQLite records the business effects.
+One Python process owns each run. A short-lived trusted Python adapter runs
+the application. Floci supplies SQS and SQLite records simulated effects.
 
 ```mermaid
 flowchart LR
-  Y[YAML] --> V[Strict validation]
-  V --> E[Run engine]
-  E -->|Create and send| Q[Local Floci SQS]
-  E -->|Start trusted adapter| W[Python worker]
-  Q -->|Receive| W
-  W -->|Commit then acknowledge| Q
-  W -->|Write| D[(SQLite)]
-  D -->|Read only after exit| A[Assertions]
-  A --> C[Cleanup]
-  E -->|Error| C
-  C --> R[Reports and exit code]
+  Y[YAML] --> V[Strict offline validation]
+  V --> E[Resolve explicit Python worker]
+  E --> Q[Owned Floci queue and private state]
+  Q --> I[Inject equal bodies with distinct IDs]
+  I --> W[Bounded worker]
+  W -->|Commit before acknowledgement| D[(SQLite)]
+  W -->|Acknowledged IDs| A[Verify receipt]
+  D --> O[Observe payments read only]
+  A --> O
+  O --> C[Cleanup]
+  Q -->|Errors| C
+  I -->|Errors| C
+  W -->|Errors| C
+  A -->|Errors| C
+  C --> R[Return result or propagate error]
 ```
 
 ## Execution sequence
 
-1. cli.py uses Typer for version, doctor, validate and run. Only doctor and
-   run contact Floci. Doctor checks connectivity without creating queues.
-   config.py validates the [schema](PRODUCT_SPEC.md) offline. Validate the
-   explicit worker file and report destination before acquiring resources.
-2. engine.py starts a monotonic deadline, allocates a private temporary
-   directory and enters the existing `owned_queue` context. The adapter
-   generates the UUID name and handles queue cleanup on context exit.
-3. adapters/sqs.py checks absence by exact name, creates a standard queue,
-   checks the returned URL and verifies a fresh random ownership tag supplied
-   at creation. Wait for readiness within budget. Send the same JSON body
-   three times for the demo, recording each distinct SendMessage ID. Abort
-   on missing, repeated or uncertain results. Never retry an ambiguous send.
-4. worker.py starts the chosen adapter with the remaining budget. The worker
-   polls until it has processed the expected distinct message IDs. Process
-   every delivery, including repeated business keys. Commit before deleting
-   each message. Exit successfully only after all acknowledgements.
-5. Verify the completion evidence and read the ledger. Compare both metrics
-   independently. An assertion mismatch exits 1 only for a valid observation.
-6. In a finally block, stop and reap the worker, close handles, recheck
-   ownership, delete only the verified queue and remove only this run's
-   temporary directory. Attempt subsequent cleanup even if one step fails.
-   Reserve a separate bounded cleanup budget, proposed five seconds.
-7. Rich, JSON and JUnit reporters consume one result containing run ID,
-   scenario, status, duration, input counts, expected and actual values,
-   execution errors and cleanup details. Use a unique subdirectory under
-   --report-dir (default reports) outside temporary state. Write atomically
-   per file. JUnit uses failure for mismatches and error for broken runs.
-   Any execution, cleanup or reporting error takes precedence and exits 2.
-   Preserve earlier mismatches, identify missing or stale reports on stderr
-   and treat the process exit as authoritative. Only a complete pass exits 0.
+1. `load_scenario(path)` reads at most 16 KiB plus one byte. A SafeLoader
+   subclass rejects duplicate keys, merges, explicit tags, anchors and aliases.
+   Frozen strict models forbid extra keys at every level. The CLI command
+   `cloudflow validate` exits 0 for a valid file and 2 for invalid input.
+2. `execute(scenario, worker=path)` checks the readable regular .py file
+   before creating resources. Each run has a UUID, monotonic deadline,
+   private temporary directory and an independently named owned queue.
+3. The engine serializes compact sorted JSON once. Every SendMessage needs
+   HTTP 200, a matching SQS body checksum and a fresh nonempty ID. MD5 is
+   used only for the protocol checksum. Ambiguous sends abort without retry.
+4. The worker receives the remaining time budget. Its receipt must match
+   the injected IDs before SQLite inspection. Business mismatches populate
+   `result.observation.failures`. Only an empty tuple gives `result.passed`.
+   An incomplete run, bad state or cleanup error raises instead.
+5. Context managers unwind on success, failure and Python exceptions including
+   KeyboardInterrupt. Worker timeout triggers group termination and a 250 ms
+   grace period before kill and a one-second reap wait. Verified queue cleanup
+   has a separate five-second budget. The client closes and private state is
+   removed even if queue deletion raises. Abrupt process death or uncertain
+   creation may require manual investigation of the named queue.
+
+Blocking SDK groups use POSIX SIGALRM and ITIMER_REAL on the main thread.
+An active interval timer is refused. File and OS operations still depend
+on the host. See the [plan](IMPLEMENTATION_PLAN.md) for future CLI verdicts,
+report destinations and JSON/JUnit output.
 
 ## Trusted Python adapter contract
 
-Proposed argv, each item passed separately using subprocess with shell disabled.
+Worker argv, each item passed separately using subprocess with shell disabled.
 
 ```text
 <sys.executable> <absolute-worker.py> --queue-url <validated-url> --endpoint http://127.0.0.1:4566 --state-dir <absolute-private-dir> --expected-inputs 3
 ```
 
-Use a new process group, no stdin, bounded diagnostic capture and a minimal
-environment. Terminate then kill and reap on timeout or interruption. Require
+The worker starts in the private directory in a new process group with no
+stdin, no shell and only a fixed PATH and two Python isolation flags. Combined
+stdout and stderr are drained continuously. Only the last 4096 bytes are
+retained for nonzero exits. Do not print secrets. Terminate then kill and reap on timeout or interruption. Require
 a single foreground worker with no detached descendants. Adapters run with
 the user's permissions and can bypass safeguards. Review their code first.
 
-Proposed completion receipt in state-dir/consumed.json is a JSON array of
-distinct SQS MessageId strings written after acknowledgement. Require exact
+The completion receipt in state-dir/consumed.json is a JSON array of
+distinct SQS MessageId strings written after acknowledgement (16 KiB maximum). Require exact
 set and count agreement with send responses. This catches an early successful
 exit after just one payment. It relies on honest adapter instrumentation.
 Message IDs prove input coverage only. The business key is order_id.
@@ -86,7 +87,13 @@ with mode=ro. No create fallback. assertions/sqlite.py uses fixed SQL.
 SELECT order_id, amount_cents FROM payments LIMIT 11
 ```
 
-Require a payments table with text order_id and integer amount_cents.
+Declare order_id TEXT and amount_cents INTEGER in an ordinary payments table.
+Use rollback journaling. Reject WAL [header versions](https://www.sqlite.org/fileformat2.html)
+and journal sidecars before opening, since even [read-only WAL](https://www.sqlite.org/wal.html)
+may create files. Both state files must be regular, single-link files. The
+observer uses query-only mode, a progress deadline, a 64 KiB SQLite length
+limit and a bounded integrity check. Schema inspection uses pragma_table_list
+(SQLite 3.37+).
 Check actual storage types and bound reads and query time. For the single
 order fixture, count every row and sum integer cents in Python. Flag unrelated
 orders or wrong amounts as assertion failures. Empty valid tables yield zero.
@@ -116,7 +123,7 @@ a different consistency design.
   metadata credential discovery with explicit dummy keys and us-east-1. Use a fresh Boto3 session,
   [Botocore configuration](https://botocore.amazonaws.com/v1/documentation/api/latest/reference/config.html)
   with empty proxies, total_max_attempts=1 and short connect/read limits
-  capped by remaining time. Guard the final request destination on every
+  under the engine network budget. Guard the final request destination on every
   attempt. Bound the full run as well as individual operations.
 - [CreateQueue can return an existing queue](https://docs.aws.amazon.com/AWSSimpleQueueService/latest/APIReference/API_CreateQueue.html).
   Require explicit absence, exclusive emulator use and matching ownership
@@ -147,7 +154,7 @@ flowchart LR
   R --> P[Confirm absent by list and lookup]
 ```
 
-Only integration tests enter the ownership context. The adapter generates
+The engine and integration tests enter the ownership context. The adapter generates
 independent UUIDs for the name and ownership tag. A failed lookup other than
 QueueDoesNotExist aborts creation. A rejected creation URL leaves the queue
 for manual investigation. With a validated creation URL, cleanup rechecks

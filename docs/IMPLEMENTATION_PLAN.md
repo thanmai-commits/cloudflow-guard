@@ -1,9 +1,9 @@
 # Milestones and review gates
 
-Phases 0 through 2 are complete locally. Phase 3 awaits explicit approval.
+Phases 0 through 4 are complete locally. Phase 5 awaits explicit approval.
 See [current status](PROJECT_STATUS.md) and [verification history](BUILD_LOG.md).
 The first sections retain the acceptance checks for reproducibility. Reuse
-working environments. Commands for Phases 3–7 describe future work only.
+working environments. Commands for Phases 5–7 describe future work only.
 
 ## 0 — Decide feasibility
 
@@ -52,7 +52,7 @@ python -m pytest -q tests/unit
 python -m pytest -qs tests/integration
 ```
 
-## 3 — Scenario and queue lifecycle
+## 3 — Scenario and queue lifecycle (verified locally)
 
 Reuse `local_client` and `owned_queue` from Phase 2. Add offline validation,
 the strict schema, fixture and injection. Reject malformed or executable YAML
@@ -62,13 +62,15 @@ the dedicated Compose instance.
 
 ```sh
 cloudflow validate scenarios/duplicate-order.yaml
-python -m pytest tests/unit/test_config.py tests/unit/test_cleanup.py tests/integration/test_sqs.py
+python -m pytest tests/unit/test_config.py tests/unit/test_cleanup.py tests/integration/test_injection.py
 ```
 
-## 4 — Worker and ledger
+For the separate paused-service test follow the [outage procedure](../README.md#test-and-shut-down).
 
-Requires queue lifecycle. Implement trusted subprocess contract, receipt,
-buggy and safe examples and read-only adapter. Verify real consumption,
+## 4 — Worker and ledger (verified locally)
+
+The Python API runs trusted subprocesses, checks receipts and reads each
+ledger. See the [worker comparison](../README.md#compare-the-example-workers). Verify real consumption,
 transactions, early exits, hang termination, missing state, malformed receipts
 and independent SQLite observations. Require 3/30000 and 1/10000 respectively.
 

@@ -1,59 +1,47 @@
 # CloudFlow Guard handover
 
-**2026-12-16 · Phase 2 complete locally · 0.1.0.dev1**
+**2026-12-16 · Phases 3 and 4 verified · 0.1.0.dev1**
 
-The CLI can check a dedicated local SQS emulator. The queue adapter is
-exercised by integration tests. The v0.1.0 duplicate-payment demonstration
-is still planned. No Phase 2 acceptance blocker was found in this review.
-
-## Synchronization snapshot
-
-Before this handover, local main, origin/main and GitHub's live main all
-pointed to `aa0506d` (Phase 1.5). The working tree held Phase 2 as eight
-modified and seven new files, none staged. The remote cannot show those
-changes until they are committed and pushed. Recheck refs and the working
-tree before resuming. This snapshot describes the checkpoint only.
+Local main and cached origin/main started at 43dcb4c. Changes since then
+are local and uncommitted. No live remote check this session.
 
 ## Delivered scope
 
-| Phase | What works |
-| --- | --- |
-| 0 | [Product scope](PRODUCT_SPEC.md), proposed architecture and acceptance plan |
-| 1 | Installable Typer CLI with `cloudflow version` and `cloudflow doctor` |
-| 1.5 | CPython 3.15 development, 3.12 minimum, hashed development lock and distribution checks |
-| 2 | Digest-pinned Floci 2.7.0, isolated Boto3 client, read-only diagnostics and owned standard queues |
+- Phase 0 defined the [scenario and product scope](PRODUCT_SPEC.md).
+- Phases 1 and 1.5 delivered packaging, version and doctor commands, locked
+  dependencies and Python 3.12–3.15 compatibility checks.
+- Phase 2 established isolated loopback SQS, ownership tags and verified cleanup.
+- Phase 3 added offline validate, strict schema and deadline-bound injection
+  of separate messages with identical business data. 109 unit tests, four
+  live tests and one separate paused-service test passed on CPython 3.15.3.
+  Doctor recovered after unpause. See [build evidence](BUILD_LOG.md).
 
-Doctor checks Docker, health and signed ListQueues separately. It exits 0
-only if all checks pass and 2 on failed checks. The client permits only
-`http://127.0.0.1:4566`, uses dummy keys and disables proxies. The adapter
-requires an absent UUID name, validates the returned account and queue name,
-and rechecks an independent tag before deletion even after a test failure.
-See the [implemented flow](ARCHITECTURE.md#implemented-phase-2-flow).
+- Phase 4 delivered the [Python execution API](../README.md#compare-the-example-workers),
+  trusted subprocess handling, receipt verification and independent SQLite
+  observations. Both adapters consumed three distinct messages. The buggy
+  ledger had three rows totaling 30000 cents and failed both expectations.
+  The safe ledger had one row totaling 10000 cents and passed.
 
-## Verification evidence
+## Current verification
 
-- **Checkpoint rerun** on CPython 3.15.3 — 65 unit tests passed, 165/165
-  statements covered. Ruff lint and format, pip check and Compose config passed.
-- **Recorded Phase 2 run** — 65 wheel tests on each Python minor 3.12–3.15.
-  On macOS ARM64 with Python 3.15.3, doctor exited 0 and both Floci tests
-  passed. They verified normal deletion and cleanup after intentional failure
-  while another queue survived. The final list was empty. The source and wheel
-  passed Twine. See [commands and results](BUILD_LOG.md#2026-12-16--phase-2-local-floci-and-endpoint-safety).
-- No live integration rerun or infrastructure change at handover. Use the
-  [README checks](../README.md#run-local-infrastructure) for current readiness.
+The complete suite on macOS ARM64 passed 144 unit tests (97% statement
+coverage) and seven live integration tests. The Phase 3 outage case runs
+separately. All test queues were removed. The local wheel passed the same
+144 unit tests across 3.12–3.15. Lint, formatting, dependency, build and
+strict distribution checks passed. See [test commands](../README.md#test-and-shut-down)
+and the [milestone log](BUILD_LOG.md).
 
-## Limits and next decisions
+## Limits and next steps
 
-Use a dedicated, trusted emulator. ListQueues reads one page. Ownership checks
-and deletion are separate calls. After an interruption or uncertain creation,
-inspect the exact queue name manually. Never sweep queues. Linux AMD64 image
-availability is verified, runtime behavior remains untested.
+Use the dedicated pinned emulator. The engine requires a POSIX main thread
+without another interval timer. SDK routing cannot sandbox other code. Tag
+verification and deletion are separate operations. Inspect uncertain creates
+individually and never sweep queues. Linux AMD64 runtime remains untested.
 
-1. Review the pending Phase 2 and documentation changes. Commit and push only
-   with explicit authorization, then compare GitHub main with the local commit.
-2. Await Phase 3 approval. Reuse the existing client and queue context for
-   strict offline YAML validation and duplicate logical message injection.
-3. Before beta, complete bounded workers, SQLite observations, terminal and
-   file reports, pass/fail/error controls, Linux CI and release documentation.
-   Follow the [remaining review gates](IMPLEMENTATION_PLAN.md). Publication
-   needs separate approval.
+Workers are trusted code. A matching receipt establishes reported input
+coverage, not proof against dishonest adapters. This tests simulated payments
+and repeated logical events only. No external payment system is involved.
+
+Await explicit approval for [Phase 5](IMPLEMENTATION_PLAN.md#5--end-to-end-verdicts)
+to expose run and reporters. Keep execution errors distinct from assertion
+failures. Commits, pushes and release publication remain separate decisions.

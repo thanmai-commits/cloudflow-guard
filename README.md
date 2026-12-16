@@ -1,13 +1,14 @@
 # CloudFlow Guard
 
-CloudFlow Guard aims to help backend teams test whether duplicate cloud events
-produce duplicate business effects. The first planned scenario sends three
-copies of one order and counts simulated payments in SQLite.
+CloudFlow Guard tests whether repeated delivery of one business event causes
+duplicate side effects. The local example sends separate SQS messages with
+identical order data, then counts simulated payments in SQLite. This models
+logical duplicates, not AWS replica failures or internal redelivery timing.
 
-**Development build 0.1.0.dev1** supports `cloudflow version` and
-`cloudflow doctor`. Integration tests exercise the local SQS queue lifecycle.
-Scenario validation, worker execution and payment reports are still planned.
-See the [project handover](docs/PROJECT_STATUS.md) for evidence and next steps.
+**Development build 0.1.0.dev1** includes CLI commands for version, doctor
+and offline validation. Execute workers through the Python API below.
+The run command and report files are planned for Phase 5.
+See the [project handover](docs/PROJECT_STATUS.md) for verification evidence.
 
 ## Install from a checkout
 
@@ -22,7 +23,12 @@ python -m pip install --no-deps --no-build-isolation -e .
 python -m pip check
 cloudflow version
 cloudflow --help
+cloudflow validate scenarios/duplicate-order.yaml
 ```
+
+Validation accepts one UTF-8 mapping up to 16 KiB. Errors exit 2 without
+network access. See the [schema](docs/PRODUCT_SPEC.md) and
+[example](scenarios/duplicate-order.yaml). The YAML cannot select an executable.
 
 ## Run local infrastructure
 
@@ -54,6 +60,38 @@ The [adapter](src/cloudflow_guard/adapters/sqs.py) verifies queue names,
 account and ownership tags before cleanup. See [safety limits](docs/ARCHITECTURE.md).
 These checks cannot sandbox other code or authenticate a local listener.
 
+## Compare the example workers
+
+From the checkout root with the environment active and doctor passing, run
+the following in the main thread on macOS or Linux. Only select trusted
+workers. They run with your user permissions and are **not sandboxed**.
+
+```sh
+python - <<'PYTHON'
+from pathlib import Path
+from cloudflow_guard.config import load_scenario
+from cloudflow_guard.engine import execute
+
+scenario = load_scenario(Path("scenarios/duplicate-order.yaml"))
+for script in ("examples/buggy.py", "examples/safe.py"):
+    result = execute(scenario, worker=Path(script))
+    print(script, result.consumed, result.observation, result.passed)
+PYTHON
+```
+
+| Worker | Distinct inputs | Payment rows | Total cents | Passed |
+| --- | ---: | ---: | ---: | --- |
+| [Buggy](examples/buggy.py) | 3 | 3 | 30000 | False |
+| [Safe](examples/safe.py) | 3 | 1 | 10000 | True |
+
+The [shared consumer](examples/order_worker.py) commits before acknowledging
+each message. Only the safe implementation enforces a unique order ID.
+The engine verifies the exact acknowledged IDs and reads the database
+independently. A mismatch returns a result with failures. Operational errors,
+incomplete receipts and cleanup failures raise exceptions. Temporary state
+and owned queues are removed on normal exit and cleanup is attempted on errors.
+See the [adapter contract](docs/ARCHITECTURE.md#trusted-python-adapter-contract).
+
 ## Test and shut down
 
 ```sh
@@ -66,6 +104,20 @@ require the real emulator and fail when unavailable. They create temporary
 queues, including a second queue to verify cleanup isolation. Leave the service
 up between runs. When finished, `docker compose down` removes the project
 container and its disposable state.
+
+The outage check runs separately because it requires the opposite service
+state. Only when the dedicated instance is idle and healthy, run this
+subshell to pause and automatically resume it without discarding data.
+
+```sh
+(
+  set -e
+  docker compose pause floci
+  trap 'docker compose unpause floci' EXIT
+  python -m pytest -q tests/outage/check_unavailable.py
+)
+cloudflow doctor
+```
 
 ### Troubleshooting
 

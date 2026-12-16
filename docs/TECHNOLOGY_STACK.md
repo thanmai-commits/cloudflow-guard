@@ -9,12 +9,12 @@ and [release record](https://www.python.org/downloads/release/python-3153/)
 identify 3.15.3, released December 8, as the latest stable patch at review.
 Prefer supported security patches within each minor. No exact patch is required.
 
-| CPython tested | Role | Phase 2 macOS ARM64 wheel unit tests | Linux AMD64 |
+| CPython tested | Role | Phase 4 macOS ARM64 wheel unit tests | Linux AMD64 |
 | --- | --- | --- | --- |
-| 3.15.3 | Primary development | 65 passed | Wheels resolved |
-| 3.14.11 | Supported | 65 passed | Wheels resolved |
-| 3.13.18 | Supported | 65 passed | Wheels resolved |
-| 3.12.16 | Consumer minimum | 65 passed | Wheels resolved |
+| 3.15.3 | Primary development | 144 passed | Wheels resolved |
+| 3.14.11 | Supported | 144 passed | Wheels resolved |
+| 3.13.18 | Supported | 144 passed | Wheels resolved |
+| 3.12.16 | Consumer minimum | 144 passed | Wheels resolved |
 
 3.12 remains inside [upstream security support](https://devguide.python.org/versions/)
 until October 2028 and passes the same tests. Keep requires-python >=3.12
@@ -37,9 +37,9 @@ and an offline stubbed client call, with live Floci checks on 3.15 in Phase 2.
 | [Rich](https://pypi.org/project/rich/15.0.0/) | >=13 | 15.0.0 | >=3.9 | Rendering, allow 15.x |
 | [Boto3](https://pypi.org/project/boto3/) | >=1.36 | 1.45.1 | >=3.10 | Runtime SDK, >=1.45.1,<1.46 |
 | [Botocore](https://pypi.org/project/botocore/) | via Boto3 | 1.45.1 | >=3.10 | Let SDK select compatible core |
-| [Pydantic](https://pypi.org/project/pydantic/) | >=2,<3 | 2.14.4 | >=3.10 | Planned validation, dev only |
+| [Pydantic](https://pypi.org/project/pydantic/) | >=2,<3 | 2.14.4 | >=3.10 | Runtime scenario validation |
 | [Pydantic Core](https://pypi.org/project/pydantic-core/) | via Pydantic | 2.50.5 | >=3.10 | Native validator, keep paired |
-| [PyYAML](https://pypi.org/project/PyYAML/) | >=6 | 6.0.5 | >=3.10 | Planned safe parsing, dev only |
+| [PyYAML](https://pypi.org/project/PyYAML/) | >=6 | 6.0.5 | >=3.10 | Runtime safe parsing |
 | [pytest](https://pypi.org/project/pytest/) | >=8 | 9.2.0 | >=3.10 | Test runner |
 | [pytest-cov](https://pypi.org/project/pytest-cov/) | >=6 | 7.1.0 | >=3.9 | Coverage |
 | [Ruff](https://pypi.org/project/ruff/) | >=0.11 | 0.17.7 | >=3.7 | Lint and format |
@@ -55,7 +55,7 @@ All 54 resolved releases returned no listed vulnerabilities or yanks in
 [PyPI release JSON](https://docs.pypi.org/api/json/) at review. This is
 point-in-time registry evidence, not a security guarantee. Review advisories,
 maintenance and licenses again on lock changes. No existing direct pin needed
-a newer release. The CLI uses Boto3 for local diagnostics. Schema dependencies remain dev-only.
+a newer release. The CLI uses Boto3 for local diagnostics. Phase 3 uses Pydantic and PyYAML at runtime.
 
 ## Reproducibility and platform boundaries
 
@@ -100,3 +100,12 @@ DeleteQueue via Boto3 JSON. Documented send, receive, visibility and message
 deletion operations remain untested. The default host can be localhost and
 the AWS strategy can return remote-looking URLs. Use the numeric base URL
 and floci strategy explicitly. Emulator responses do not establish AWS parity.
+
+## Phases 3 and 4
+
+The locked PyYAML 6.0.5 and Pydantic 2.14.4 are runtime requirements for
+offline validation. No lock changes or new third-party libraries were needed.
+The subprocess and deadline controls target POSIX main-thread execution.
+Use SQLite 3.37+ for [table introspection](https://www.sqlite.org/pragma.html#pragma_table_list).
+All four tested macOS interpreters used SQLite 3.55.0. Only the primary
+3.15.3 environment ran live Floci worker tests.

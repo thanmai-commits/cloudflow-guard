@@ -295,3 +295,100 @@ tests/unit/test_cli.py
 tests/unit/test_safety.py
 tests/unit/test_sqs.py
 ```
+
+## 2026-12-16 — Phase 3 acceptance
+
+Started on clean main at 43dcb4c (also cached origin/main), CPython 3.15.3
+arm64. Baseline 65 passed. Sandbox denied Docker socket access. Authorized
+inspection confirmed the existing healthy pinned container. No setup repeated.
+Promoted installed PyYAML and Pydantic to runtime. Offline lock regeneration
+changed no pins. Scoped contexts own client, private state and queue. SIGALRM
+bounds blocking SDK groups on the POSIX main thread and gives verified queue
+teardown a separate five seconds. No automatic retry on uncertain sends.
+
+```sh
+source .venv/bin/activate
+.tools/bin/uv --cache-dir .tools/cache pip compile pyproject.toml --extra dev --universal --generate-hashes -o requirements-dev.lock --offline -q
+cloudflow validate scenarios/duplicate-order.yaml
+ruff check .
+ruff format --check .
+python -m pip check
+python -m pytest -q tests/unit --tb=short
+python -m pytest -qs tests/integration --tb=short
+docker compose pause floci
+trap 'docker compose unpause floci' EXIT
+python -m pytest -q tests/outage --tb=short
+docker compose unpause floci
+trap - EXIT
+cloudflow doctor
+```
+
+Offline validation, lint, formatting and dependency checks passed. 109 unit
+tests passed. All four live tests passed including the two Phase 2 regressions.
+Received identical JSON with three distinct matching send IDs. The partial
+send test interrupted the second request after a real first send and preserved
+a separate queue. Independent ListQueues returned zero. The separate live
+outage test passed in 3.16s with the service paused. Doctor passed again after
+unpause. Phase 3 gate passed before beginning authorized Phase 4.
+
+## 2026-12-16 — Phase 4 acceptance
+
+Following the Phase 3 gate, added engine.execute with explicit worker selection,
+a bounded foreground subprocess, and independent completion and ledger checks.
+Sample workers share the same receive, transaction and acknowledgement loop.
+The safe path uses SQLite uniqueness and a targeted conflict clause. No CLI
+run command, reports, commit or publication in this milestone.
+
+The first read-only test helper used a parameter name that collided with the
+sqlite3 uri keyword. Renamed the helper argument and verified that an actual
+write through the observer connection fails. Direct pytest collection initially
+could not import the example consumer. Added examples to pytest's search path
+and verified both pytest entry points. The Phase 3 outage file was renamed to
+tests/outage/check_unavailable.py for explicit selection so recursive healthy
+test discovery cannot accidentally require an outage. Collection checked
+after rename. The paused test ran during Phase 3 only.
+
+```sh
+source .venv/bin/activate
+ruff check .
+ruff format --check .
+python -m pip check
+pytest -q tests/unit
+python -m pytest -q tests/unit --cov=cloudflow_guard --cov-report=term-missing --tb=short
+python -m pytest --collect-only -q tests/outage/check_unavailable.py
+cloudflow validate scenarios/duplicate-order.yaml
+cloudflow doctor
+python -m pytest -qs tests/integration --tb=short
+python -m build --no-isolation
+python -m twine check --strict dist/*
+git diff --check
+```
+
+144 unit tests passed (97% on src/cloudflow_guard). Tests cover a worker
+ignoring TERM, bounded output, malformed state, actual read-only access,
+commit visibility before acknowledgement, failed insert and incorrect
+receipt IDs. Seven live tests passed in 1.02s on CPython 3.15.3. A real
+partial worker acknowledged one message and exited zero. The engine rejected
+its incomplete receipt. The full runs verified exact ID sets and independent
+database totals under the same scenario.
+
+| Adapter | Run ID | Acknowledged | Rows | Cents | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| buggy | 53970816f76f40299f3fc551d8ec6ca6 | 3 | 3 | 30000 | Count and total mismatch |
+| safe | bd3203a3bb6e492bb7d3431e47a0b7a9 | 3 | 1 | 10000 | Passed |
+
+Both queues absent by listing and direct lookup. Independent final ListQueues
+returned zero. Floci left running. Ruff, pip check, wheel and sdist builds,
+strict Twine checks passed. Pip warned about an unwritable cache and disabled
+it. Because runtime metadata changed, verified wheel requirements and used
+the existing isolated py12, py13, py14 and candidate environments for:
+
+```sh
+python -m pip install --no-cache-dir --no-index --no-deps --force-reinstall dist/*.whl -q
+python -m pip check
+cloudflow validate scenarios/duplicate-order.yaml
+python -m pytest -q tests/unit --tb=short
+```
+
+All four wheel checks passed 144 tests each. No other packages changed.
+Linux execution remains unverified. Phase 5 awaits approval.

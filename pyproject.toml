@@ -10,7 +10,7 @@ readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
 license-files = ["LICENSE"]
-dependencies = ["typer>=0.29.3,<0.30", "rich>=15,<16", "boto3>=1.45.1,<1.46"]
+dependencies = ["typer>=0.29.3,<0.30", "rich>=15,<16", "boto3>=1.45.1,<1.46", "pydantic>=2.14.4,<3", "PyYAML>=6.0.5,<7"]
 
 [project.scripts]
 cloudflow = "cloudflow_guard.cli:app"
@@ -18,7 +18,7 @@ cloudflow = "cloudflow_guard.cli:app"
 [project.optional-dependencies]
 dev = [
     "pytest>=8", "pytest-cov>=6", "ruff>=0.11", "build>=1.2",
-    "setuptools==84.2.1", "wheel", "twine>=7,<8", "pydantic>=2,<3", "PyYAML>=6",
+    "setuptools==84.2.1", "wheel", "twine>=7,<8",
 ]
 
 [tool.setuptools.packages.find]
@@ -27,6 +27,7 @@ where = ["src"]
 [tool.pytest.ini_options]
 markers = ["integration: requires the dedicated local Floci service"]
 testpaths = ["tests/unit"]
+pythonpath = ["examples"]
 
 [tool.ruff]
 target-version = "py312"
