@@ -4,8 +4,10 @@ CloudFlow Guard aims to help backend teams test whether duplicate cloud events
 produce duplicate business effects. The first planned scenario sends three
 copies of one order and counts simulated payments in SQLite.
 
-**Development status** — Only the version and local diagnostics commands
-are implemented. Scenario execution and the Floci Compose stack are planned.
+**Development build 0.1.0.dev1** supports `cloudflow version` and
+`cloudflow doctor`. Integration tests exercise the local SQS queue lifecycle.
+Scenario validation, worker execution and payment reports are still planned.
+See the [project handover](docs/PROJECT_STATUS.md) for evidence and next steps.
 
 ## Install from a checkout
 
@@ -20,15 +22,62 @@ python -m pip install --no-deps --no-build-isolation -e .
 python -m pip check
 cloudflow version
 cloudflow --help
+```
+
+## Run local infrastructure
+
+Use Docker Desktop on Apple Silicon or a compatible Docker engine with Compose.
+Check for another listener first. If port 4566 is occupied, inspect its owner.
+Leave unrelated services alone. Reuse an existing healthy project instance.
+
+```sh
+lsof -nP -iTCP:4566 -sTCP:LISTEN
+docker compose config
+docker compose up -d --wait --wait-timeout 45
+docker compose ps
 cloudflow doctor
 ```
 
-Doctor checks the Docker CLI, Compose plugin, local Docker engine and
-[Floci health](https://floci.io/floci/configuration/endpoints/) separately.
-It uses the Docker Desktop user socket or /var/run/docker.sock and queries
-only http://127.0.0.1:4566/_floci/health for emulator status. Exit 2 is expected
-without Floci. Exit 0 means these probes passed. No queue operations are tested.
-Docker and Floci are optional for development of the CLI and unit tests.
+[Compose](compose.yaml) pins floci/floci 2.7.0 by multi-platform digest,
+publishes only 127.0.0.1:4566 and stores disposable data in memory. It uses
+the image health check without host directories, privileged mode or Docker
+socket access. Keep this instance dedicated to CloudFlow Guard.
+
+Doctor checks the active Python, Docker CLI, Compose, local engine socket,
+fixed endpoint, [Floci health](https://floci.io/floci/configuration/endpoints/)
+and a signed, read-only ListQueues call. It never creates or deletes queues.
+Exit 0 means these checks passed. Exit 2 means at least one failed.
+
+The SDK uses explicit dummy credentials and region, isolated configuration,
+no proxies and a final HTTP destination check. No AWS login is needed.
+The [adapter](src/cloudflow_guard/adapters/sqs.py) verifies queue names,
+account and ownership tags before cleanup. See [safety limits](docs/ARCHITECTURE.md).
+These checks cannot sandbox other code or authenticate a local listener.
+
+## Test and shut down
+
+```sh
+python -m pytest -q tests/unit
+python -m pytest -qs tests/integration
+```
+
+Unit tests are the default and require no Docker or network. Integration tests
+require the real emulator and fail when unavailable. They create temporary
+queues, including a second queue to verify cleanup isolation. Leave the service
+up between runs. When finished, `docker compose down` removes the project
+container and its disposable state.
+
+### Troubleshooting
+
+- If the engine check fails, start Docker Desktop and verify local socket
+  permissions. Remote Docker contexts are outside the supported setup.
+- For health failures check `docker compose ps` and `docker compose logs floci`.
+  A healthy container alone does not prove that SQS requests work.
+- If ListQueues fails, verify the pinned image and the exact FLOCI_BASE_URL.
+  A different account, hostname or FIFO queue can cause validation failure.
+  Do not loosen URL checks or supply AWS credentials.
+- If ownership cannot be verified, investigate the specific run name.
+  Never delete by prefix. A hard crash can leave temporary queues behind.
 
 ## Contributing
 

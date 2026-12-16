@@ -1,4 +1,9 @@
-# Proposed execution design
+# CloudFlow Guard architecture
+
+See the [implemented Phase 2 flow](#implemented-phase-2-flow) for current
+behavior. The full scenario pipeline below is the v0.1.0 design target.
+
+## Proposed scenario pipeline
 
 One CLI process owns the run. A short-lived Python process runs the application.
 Floci supplies SQS. SQLite records the business effects.
@@ -25,8 +30,8 @@ flowchart LR
    config.py validates the [schema](PRODUCT_SPEC.md) offline. Validate the
    explicit worker file and report destination before acquiring resources.
 2. engine.py starts a monotonic deadline, allocates a private temporary
-   directory and generates a random UUID queue name prefixed cloudflow-.
-   cleanup.py records acquired resources immediately and unwinds in reverse order.
+   directory and enters the existing `owned_queue` context. The adapter
+   generates the UUID name and handles queue cleanup on context exit.
 3. adapters/sqs.py checks absence by exact name, creates a standard queue,
    checks the returned URL and verifies a fresh random ownership tag supplied
    at creation. Wait for readiness within budget. Send the same JSON body
@@ -106,9 +111,9 @@ a different consistency design.
   ports, userinfo, encoding tricks, query strings, fragments and redirects
   before transmission. Never follow an emulator-supplied destination.
 - safety.py supplies the same client policy to runner and samples. Isolate AWS
-  configuration before SDK initialization, remove inherited AWS/profile and
-  proxy settings, point config and credentials files to /dev/null, disable
-  metadata, set dummy keys and us-east-1 explicitly. Use a fresh Boto3 session,
+  configuration with per-session overrides for profile and file paths, use
+  /dev/null for both files, restrict model loading to SDK data and bypass
+  metadata credential discovery with explicit dummy keys and us-east-1. Use a fresh Boto3 session,
   [Botocore configuration](https://botocore.amazonaws.com/v1/documentation/api/latest/reference/config.html)
   with empty proxies, total_max_attempts=1 and short connect/read limits
   capped by remaining time. Guard the final request destination on every
@@ -123,4 +128,36 @@ a different consistency design.
   the selected digest. API support alone cannot establish AWS parity.
   [Installation notes](https://floci.io/floci/getting-started/installation/)
   specify Docker 23+ and Compose v2+. Verify both image platforms separately.
-  No image has been tested or selected in Phase 0.
+  See [Phase 2 image verification](TECHNOLOGY_STACK.md).
+
+## Implemented Phase 2 flow
+
+```mermaid
+flowchart LR
+  D[Doctor] --> H[GET /_floci/health]
+  D --> C[Isolated Boto3 client]
+  C --> L[ListQueues]
+  T[Integration tests] --> C
+  T --> A[Check exact name absent]
+  A --> Q[Create standard queue with random tag]
+  Q --> V[Validate URL, tag and lookup]
+  V --> B[Test body]
+  B --> F[Finally recheck owner]
+  F --> R[Delete verified queue]
+  R --> P[Confirm absent by list and lookup]
+```
+
+Only integration tests enter the ownership context. The adapter generates
+independent UUIDs for the name and ownership tag. A failed lookup other than
+QueueDoesNotExist aborts creation. A rejected creation URL leaves the queue
+for manual investigation. With a validated creation URL, cleanup rechecks
+the tag even when the test raises. Errors propagate to the caller. ListQueues
+is a single-page connectivity probe for a small dedicated emulator.
+
+The client uses two-second connect and three-second read timeouts, one
+attempt, no proxies, and ignores configured endpoint overrides. It validates
+the final JSON API target before transport. No process environment changes
+are needed. Doctor reports credential configuration, not a credential audit.
+The listener and local operator must be trusted. A tag check and deletion
+are separate operations, so exclusive use matters. This is SDK-level routing
+protection, not network isolation for arbitrary programs.

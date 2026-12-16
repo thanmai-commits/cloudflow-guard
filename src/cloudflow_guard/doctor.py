@@ -3,8 +3,15 @@
 import json
 import platform
 import subprocess
+import sys
+from contextlib import closing
 from http.client import HTTPConnection, HTTPException
 from pathlib import Path
+
+from botocore.exceptions import BotoCoreError, ClientError
+
+from .adapters.sqs import list_queues
+from .safety import ENDPOINT, UnsafeDestination, local_client, validate_endpoint
 
 
 def docker_check(*args: str) -> tuple[bool, str]:
@@ -19,10 +26,14 @@ def docker_check(*args: str) -> tuple[bool, str]:
             check=True,
         )
     except FileNotFoundError:
-        return False, "Docker CLI missing"
+        return False, "Docker CLI missing, install Docker Desktop or check PATH"
     except subprocess.TimeoutExpired:
         return False, "timed out"
     except (OSError, subprocess.CalledProcessError):
+        if "--host" in args:
+            return False, "start Docker Desktop or check local socket permissions"
+        if "compose" in args:
+            return False, "check Docker Compose plugin installation"
         return False, "unavailable or access denied"
     return bool(result.stdout.strip()), result.stdout.strip() or "no version returned"
 
@@ -42,9 +53,9 @@ def floci_check() -> tuple[bool, str]:
             case {"cloud": "aws", "status": "UP", "services": {"sqs": "running"}}:
                 return True, "health endpoint reports SQS running"
             case _:
-                return False, "AWS emulator or SQS health unconfirmed"
+                return False, "check AWS emulator and SQS service status"
     except (OSError, HTTPException):
-        return False, "cannot reach health endpoint"
+        return False, "cannot reach Floci, run docker compose up -d --wait"
     except (ValueError, RecursionError):
         return False, "invalid health response"
     finally:
@@ -54,12 +65,43 @@ def floci_check() -> tuple[bool, str]:
 def diagnostics() -> dict[str, tuple[bool, str]]:
     desktop = Path.home() / ".docker/run/docker.sock"
     socket = desktop if desktop.is_socket() else Path("/var/run/docker.sock")
-    return {
-        "Python": (True, platform.python_version()),
+    checks = {
+        "Python": (True, f"{platform.python_version()} {sys.executable}"),
         "Docker CLI": docker_check("--version"),
         "Compose plugin": docker_check("compose", "version", "--short"),
         "Local Docker engine": docker_check(
             "--host", f"unix://{socket}", "version", "--format", "{{.Server.Version}}"
         ),
-        "Floci 127.0.0.1:4566": floci_check(),
     }
+    try:
+        validate_endpoint(ENDPOINT)
+    except UnsafeDestination as exc:
+        checks["Endpoint safety"] = False, str(exc)
+        return checks
+    checks["Endpoint safety"] = True, ENDPOINT
+    checks["Floci 127.0.0.1:4566"] = floci_check()
+    checks.update(sqs_checks())
+    return checks
+
+
+def sqs_checks() -> dict[str, tuple[bool, str]]:
+    try:
+        client = local_client(ENDPOINT)
+    except (BotoCoreError, ClientError, ValueError, OSError):
+        return {
+            "Credential isolation": (False, "check local SDK configuration"),
+            "SQS": (False, "client unavailable"),
+        }
+    checks = {
+        "Credential isolation": (True, "explicit dummy keys, isolated SDK session")
+    }
+    try:
+        with closing(client):
+            list_queues(client)
+    except UnsafeDestination:
+        checks["SQS"] = False, "unexpected URL, verify FLOCI_BASE_URL and account"
+    except (BotoCoreError, ClientError, OSError, ValueError):
+        checks["SQS"] = False, "ListQueues failed, check docker compose logs floci"
+    else:
+        checks["SQS"] = True, "ListQueues succeeded"
+    return checks

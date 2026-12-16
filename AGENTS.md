@@ -39,3 +39,24 @@ visibility or install system packages without explicit approval.
   image digests and full action commit SHAs. Align CI with supported Python minors.
 - Obtain explicit approval before destructive changes, system-wide installations
   or major architectural migrations.
+
+## Milestone handover protocol
+
+Read [PROJECT_STATUS.md](docs/PROJECT_STATUS.md) and the latest
+[BUILD_LOG.md](docs/BUILD_LOG.md) entries before starting work. Reconcile
+them with the working tree, branch, upstream and recent commits. Distinguish
+cached tracking refs from a live remote check. Preserve pending work.
+
+After **every milestone**, including partial or blocked work, update both files
+in the same change set.
+
+- Refresh PROJECT_STATUS.md with current capabilities, completed scope, key
+  decisions, verification summary, limitations, blockers and next approval.
+  Date any Git snapshot and distinguish local work from published changes.
+- Append dated commands, environment, actual results, failures and decisions
+  to BUILD_LOG.md. Separate reruns from historical evidence. Never include
+  secrets or personal paths.
+- Reconcile README and affected plans with delivered behavior. Review staged,
+  unstaged and untracked paths for unrelated changes and sensitive data.
+  Report the intended commit scope. Handover never authorizes a commit,
+  push, release or phase transition.

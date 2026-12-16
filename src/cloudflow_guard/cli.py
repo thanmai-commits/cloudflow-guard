@@ -28,4 +28,4 @@ def doctor() -> None:
     if not all(ok for ok, _ in checks.values()):
         console.print("Local checks incomplete. Review failed checks above.")
         raise typer.Exit(2)
-    console.print("Local checks passed. SQS operations remain untested.")
+    console.print("Local checks passed. SQS ListQueues succeeded.")

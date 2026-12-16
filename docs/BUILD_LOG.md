@@ -166,3 +166,132 @@ Original .tools/check and its 3.12 interpreter remain intact. The ignored
 .venv-phase1 backup contains absolute paths and must return to its original
 .venv location before reuse. Original lock saved in .tools/audit/original.lock.
 Phase 2 remains gated.
+
+## 2026-12-16 — Phase 2 local Floci and endpoint safety
+
+Started on clean main at aa0506d with 16 passing unit tests. Darwin arm64,
+macOS 27.3, Python 3.15.3, Docker 29.10.1 and Compose 5.8.1. Initial doctor
+with socket access passed Docker and failed Floci (2). No existing project
+container or port listener. Verified upstream release, image index and native
+architecture as recorded in [technology stack](TECHNOLOGY_STACK.md).
+Compose binds loopback and uses temporary storage and the image health check.
+Promoted the already locked Boto3 to runtime. Offline uv recompilation left
+the lock unchanged. Doctor now performs read-only ListQueues. Integration
+tests own tagged queues through a scoped adapter. No message injection.
+
+### Commands executed
+
+```sh
+git status -sb
+git log -2 --oneline
+.venv/bin/python -m pytest -q
+.venv/bin/cloudflow doctor
+docker info --format '{{.Architecture}}'
+docker ps -a --filter label=com.docker.compose.project=cloudflow-guard
+lsof -nP -iTCP:4566 -sTCP:LISTEN
+docker buildx imagetools inspect floci/floci:2.7.0
+docker pull --platform linux/arm64 floci/floci:2.7.0
+docker image inspect floci/floci:2.7.0 --format '{{.Architecture}} {{json .Config.Healthcheck}} {{json .Config.Volumes}}'
+docker compose config
+docker compose up -d --wait --wait-timeout 45
+docker compose ps
+docker inspect cloudflow-guard-floci-1 --format '{{.State.Health.Status}} {{json .Mounts}} {{.HostConfig.Privileged}}'
+.tools/bin/uv --cache-dir .tools/cache pip compile pyproject.toml --extra dev --universal --generate-hashes -o requirements-dev.lock --offline -q
+source .venv/bin/activate
+python -m pip install --no-index --no-deps --no-build-isolation -e . -q
+python -m pip check
+cloudflow version
+cloudflow --help
+.venv/bin/cloudflow doctor
+ruff check .
+ruff format --check .
+python -m pytest -q tests/unit --cov=cloudflow_guard
+.venv/bin/python -m pytest -qs tests/integration --tb=short
+python -m build --no-isolation
+python -m twine check --strict dist/*
+git diff --check
+```
+
+Also queried the GitHub release API, Docker Hub tag API and loopback
+/_floci/health with curl. A Python bind check confirmed port availability.
+Sandbox DNS, socket and loopback restrictions required approved retries.
+The blocked integration attempt raised two fixture errors instead of skipping.
+An initial SDK probe failed before queue creation because the Boto3 client
+does not implement the context manager protocol. Switched to contextlib.closing.
+Ruff flagged nested contexts, corrected before final checks.
+
+### Results
+
+Container healthy, no host mounts, privileged false. Doctor exit 0 including
+SQS ListQueues. Final live suite on the Mac (3.15.3) passed 2 tests in 0.13s.
+CreateQueue and GetQueueUrl agreed on the numeric origin and account. Example
+creation and deletion both confirmed for
+http://127.0.0.1:4566/000000000000/cloudflow-075a069204054abfb91d3234b13bbc4d.
+The intentional assertion failure cleaned up cloudflow-8114d3d84357438bb483d428d647242b
+while cloudflow-f1f24d101d964eea9e3f07fd2e9852c0 remained until its own
+scope ended. A final independent ListQueues returned zero queues.
+
+65 unit tests passed, 165 statements covered (100%). Ruff, formatting,
+pip check, wheel and source build and strict Twine validation passed.
+Installed the wheel with python -m pip install --no-cache-dir --no-index
+--no-deps --force-reinstall dist/*.whl in isolated py12, py13, py14 and
+candidate environments. All passed pip check and 65 unit tests each.
+Linux AMD64 manifest verified only. No Linux host tests. Left the dedicated
+emulator running for manual checks. Phase 3 requires separate approval.
+
+## 2026-12-16 — Phase 2 synchronization and handover
+
+`git status --short --branch -uall`, `git branch -vv`, `git log --oneline
+--decorate -6` and `git rev-parse HEAD origin/main` showed main at aa0506d,
+zero divergence from its tracking ref and no staged changes. Sandbox DNS
+blocked the first remote query. An authorized read-only retry of
+`git ls-remote --symref origin HEAD refs/heads/main` confirmed GitHub HEAD
+and main at aa0506dfb8968da4b86b4329959fb36d33bd5b1d. Phase 2 was local
+working-tree content. No commit, push, installation or infrastructure change.
+
+Reviewed implementation, tests and earlier verification evidence. No missing
+Phase 2 criterion identified. Added [current status](PROJECT_STATUS.md) and
+a milestone handover protocol. Updated the README, spec, plan, architecture
+and compatibility table to separate delivered work from the beta target.
+
+Checkpoint commands from the repository root:
+
+```sh
+.venv/bin/cloudflow version
+.venv/bin/python -m pip check
+.venv/bin/python -m pytest -q tests/unit --cov=cloudflow_guard
+.venv/bin/ruff check .
+.venv/bin/ruff format --check .
+docker compose config -q
+git status --ignored -s
+git diff --check
+```
+
+Version 0.1.0.dev1, CPython 3.15.3, 65 passed in 0.29s, 165/165 statements
+covered. Dependency, Ruff, Compose configuration and whitespace checks
+passed. Pip disabled its unwritable cache. Live integration and distribution
+results above are from Phase 2. No live rerun or release attempt here.
+
+### Proposed Phase 2 commit scope
+
+```text
+AGENTS.md
+README.md
+compose.yaml
+docs/ARCHITECTURE.md
+docs/BUILD_LOG.md
+docs/IMPLEMENTATION_PLAN.md
+docs/PRODUCT_SPEC.md
+docs/PROJECT_STATUS.md
+docs/TECHNOLOGY_STACK.md
+pyproject.toml
+src/cloudflow_guard/adapters/__init__.py
+src/cloudflow_guard/adapters/sqs.py
+src/cloudflow_guard/cli.py
+src/cloudflow_guard/doctor.py
+src/cloudflow_guard/safety.py
+tests/integration/test_floci.py
+tests/unit/test_cli.py
+tests/unit/test_safety.py
+tests/unit/test_sqs.py
+```

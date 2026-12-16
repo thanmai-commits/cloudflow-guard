@@ -9,12 +9,12 @@ and [release record](https://www.python.org/downloads/release/python-3153/)
 identify 3.15.3, released December 8, as the latest stable patch at review.
 Prefer supported security patches within each minor. No exact patch is required.
 
-| CPython tested | Role | macOS ARM64 wheel tests | Linux AMD64 |
+| CPython tested | Role | Phase 2 macOS ARM64 wheel unit tests | Linux AMD64 |
 | --- | --- | --- | --- |
-| 3.15.3 | Primary development | 16 passed | Wheels resolved |
-| 3.14.11 | Supported | 16 passed | Wheels resolved |
-| 3.13.18 | Supported | 16 passed | Wheels resolved |
-| 3.12.16 | Consumer minimum | 16 passed | Wheels resolved |
+| 3.15.3 | Primary development | 65 passed | Wheels resolved |
+| 3.14.11 | Supported | 65 passed | Wheels resolved |
+| 3.13.18 | Supported | 65 passed | Wheels resolved |
+| 3.12.16 | Consumer minimum | 65 passed | Wheels resolved |
 
 3.12 remains inside [upstream security support](https://devguide.python.org/versions/)
 until October 2028 and passes the same tests. Keep requires-python >=3.12
@@ -29,13 +29,13 @@ The selected versions below matched the latest stable PyPI releases on the
 audit date. Links lead to upstream distribution metadata. The Python column
 shows declared minimums. All permit the tested range. Some classifiers stop
 at 3.14, including Boto3 and Botocore. The evidence for 3.15 is local tests
-and an offline stubbed client call, with live emulation still pending.
+and an offline stubbed client call, with live Floci checks on 3.15 in Phase 2.
 
 | Package | Previous requirement | Selected | Python | Role and decision |
 | --- | --- | --- | --- | --- |
 | [Typer](https://pypi.org/project/typer/0.29.3/) | >=0.16 | 0.29.3 | >=3.11 | CLI, allow tested 0.29 line from .3 |
 | [Rich](https://pypi.org/project/rich/15.0.0/) | >=13 | 15.0.0 | >=3.9 | Rendering, allow 15.x |
-| [Boto3](https://pypi.org/project/boto3/) | >=1.36 | 1.45.1 | >=3.10 | Planned SDK, dev only |
+| [Boto3](https://pypi.org/project/boto3/) | >=1.36 | 1.45.1 | >=3.10 | Runtime SDK, >=1.45.1,<1.46 |
 | [Botocore](https://pypi.org/project/botocore/) | via Boto3 | 1.45.1 | >=3.10 | Let SDK select compatible core |
 | [Pydantic](https://pypi.org/project/pydantic/) | >=2,<3 | 2.14.4 | >=3.10 | Planned validation, dev only |
 | [Pydantic Core](https://pypi.org/project/pydantic-core/) | via Pydantic | 2.50.5 | >=3.10 | Native validator, keep paired |
@@ -55,8 +55,7 @@ All 54 resolved releases returned no listed vulnerabilities or yanks in
 [PyPI release JSON](https://docs.pypi.org/api/json/) at review. This is
 point-in-time registry evidence, not a security guarantee. Review advisories,
 maintenance and licenses again on lock changes. No existing direct pin needed
-a newer release. Keep only CLI dependencies in the base package. Reassess the
-planned SDK and schema dependencies when production code imports them.
+a newer release. The CLI uses Boto3 for local diagnostics. Schema dependencies remain dev-only.
 
 ## Reproducibility and platform boundaries
 
@@ -72,9 +71,32 @@ resolver input. Consumer ranges permit updates within tested release lines.
 - Linux checks targeted x86_64 manylinux glibc 2.28 with platform markers,
   including Linux-only dependencies. No Linux runtime or GitHub runner ran.
 - Docker Desktop engine and CLI 29.10.1 and Compose 5.8.1 responded locally.
-  [Floci](https://floci.io/floci/getting-started/installation/) integration
-  remains pending. Verify a stable publisher image, both ARM64 and AMD64
-  manifests and a tested immutable index digest before adoption. Avoid latest.
+  The pinned Floci deployment below was verified locally.
 - For [GitHub Actions](https://docs.github.com/en/actions/security-for-github-actions/security-guides/security-hardening-for-github-actions),
   verify maintained releases and upstream full commit SHAs, supported runner
   images and APIs. Keep least privilege. No image or action selected here.
+
+## Phase 2 infrastructure decision
+
+[Floci 2.7.0](https://github.com/floci-io/floci/releases/tag/2.7.0) was the
+latest stable release at review on 2026-12-16. The [official installation
+guide](https://floci.io/floci/getting-started/installation/) identifies
+floci/floci. [Registry metadata](https://hub.docker.com/v2/repositories/floci/floci/tags/2.7.0)
+and docker buildx imagetools inspect agreed on the OCI index digest in
+[compose.yaml](../compose.yaml).
+
+```text
+sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+```
+
+The index contains linux/arm64 and linux/amd64. Docker Desktop ran the native
+ARM64 variant. AMD64 execution remains untested. The image supplies
+/usr/local/bin/healthcheck.sh. Its [health endpoint](https://floci.io/floci/configuration/endpoints/)
+returned UP, aws, version 2.7.0 and SQS running on port 4566.
+
+[Floci SQS](https://floci.io/floci/services/sqs/) supports JSON and Query.
+Verified ListQueues, CreateQueue with tags, GetQueueUrl, ListQueueTags and
+DeleteQueue via Boto3 JSON. Documented send, receive, visibility and message
+deletion operations remain untested. The default host can be localhost and
+the AWS strategy can return remote-looking URLs. Use the numeric base URL
+and floci strategy explicitly. Emulator responses do not establish AWS parity.

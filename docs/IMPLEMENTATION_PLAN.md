@@ -1,8 +1,9 @@
 # Milestones and review gates
 
-Each phase depends on explicit approval of the previous one. Commands below
-are planned acceptance checks, not completed work. Run from the repository
-root with the [primary development environment](TECHNOLOGY_STACK.md) active from Phase 1 onward.
+Phases 0 through 2 are complete locally. Phase 3 awaits explicit approval.
+See [current status](PROJECT_STATUS.md) and [verification history](BUILD_LOG.md).
+The first sections retain the acceptance checks for reproducibility. Reuse
+working environments. Commands for Phases 3–7 describe future work only.
 
 ## 0 — Decide feasibility
 
@@ -35,32 +36,29 @@ Verify stable upstream versions, test isolated candidates, retain rollback
 files and validate both distributions with python -m twine check --strict dist/*.
 See [tested versions](TECHNOLOGY_STACK.md) before changing CI or packaging.
 
-## 2 — Local infrastructure
+## 2 — Local infrastructure (verified locally)
 
-Requires Docker Desktop or Linux Docker and a free loopback port. Inspect a
-specific Floci release manifest, verify linux/arm64 and linux/amd64, pin its
-index digest in compose.yaml and record tested platforms. Implement doctor
-and the shared network guard. Test hostile environment values, URL variations,
-redirects and absence of credential file reads using synthetic fixtures.
-Require doctor exit 2 with emulator down and 0 when ready. Verify exact URL,
-create-time tags and safe teardown in a disposable instance before Phase 3.
+Compose pins [Floci 2.7.0](TECHNOLOGY_STACK.md#phase-2-infrastructure-decision).
+The client isolates credentials and validates endpoints. Doctor checks health
+and read-only SQS access. Live tests verify creation, tag ownership, URL
+identity and cleanup after success and failure. Reuse a healthy project
+instance. Follow the [startup guide](../README.md#run-local-infrastructure)
+if needed. Doctor should exit 2 when unavailable and 0 when ready.
 
 ```sh
-docker compose config
+docker compose config -q
 cloudflow doctor
-docker compose up -d --wait
-cloudflow doctor
-python -m pytest tests/unit/test_safety.py tests/integration/test_floci.py
-docker compose down
+python -m pytest -q tests/unit
+python -m pytest -qs tests/integration
 ```
 
 ## 3 — Scenario and queue lifecycle
 
-Requires verified emulator behavior. Implement validate, strict schema,
-fixture, isolated creation, injection and cleanup together. Reject malformed
-or executable YAML before I/O. Require three distinct message IDs with equal
-bodies, no cross-run deletion and cleanup after partial sends. Run integration
-commands in this and later phases between Compose up and down as above.
+Reuse `local_client` and `owned_queue` from Phase 2. Add offline validation,
+the strict schema, fixture and injection. Reject malformed or executable YAML
+before network access. Require three distinct message IDs with equal bodies,
+no cross-run deletion and cleanup after partial sends. Run live tests against
+the dedicated Compose instance.
 
 ```sh
 cloudflow validate scenarios/duplicate-order.yaml

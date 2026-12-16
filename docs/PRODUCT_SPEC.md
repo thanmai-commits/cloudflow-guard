@@ -1,7 +1,8 @@
 # CloudFlow Guard v0.1.0 proposal
 
-**Decision requested** — proceed with a narrow local experiment. Technical
-feasibility looks good. Demand for a separate CLI remains unproven.
+The approved scope is a narrow local experiment. Infrastructure is complete
+through Phase 2. The scenario below is a design target. See [current
+status](PROJECT_STATUS.md). Demand for a separate CLI remains unproven.
 
 ## Problem and audience
 

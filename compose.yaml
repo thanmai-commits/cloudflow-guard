@@ -1,0 +1,14 @@
+name: cloudflow-guard
+services:
+  floci:
+    image: floci/floci:2.7.0@sha256:a1e100040c3930a17ac3cf475a26688bd9c11b87ddfed37a3064259312338687
+    ports:
+      - "127.0.0.1:4566:4566"
+    environment:
+      FLOCI_BASE_URL: http://127.0.0.1:4566
+      FLOCI_SERVICES_SQS_ENDPOINT_STRATEGY: floci
+    tmpfs:
+      - /app/data:mode=1777
+    security_opt:
+      - no-new-privileges:true
+    # Inherit the pinned image's /usr/local/bin/healthcheck.sh.
